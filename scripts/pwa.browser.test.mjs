@@ -83,6 +83,40 @@ for (const [name, width, height, touch] of [
   });
 }
 
+test("phone text fills its centered column without a wide trailing gutter", async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    const page = await context.newPage(); page.setDefaultTimeout(15000);
+    await page.goto(base); await page.locator('.book-main').first().waitFor();
+    await page.getByRole('navigation').getByRole('button', { name: 'Reader', exact: true }).click();
+    await page.locator('.japanese-paragraph .reader-token').first().waitFor();
+    await page.locator('main.screen').evaluate(async (element) => { await Promise.all(element.getAnimations().map((animation) => animation.finished)); });
+    const metrics = await page.locator('.japanese-paragraph').first().evaluate((paragraph) => {
+      const article = paragraph.closest('article').getBoundingClientRect();
+      const box = paragraph.getBoundingClientRect();
+      const lines = [];
+      const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        for (let index = 0; index < node.length; index++) {
+          const range = document.createRange(); range.setStart(node, index); range.setEnd(node, index + 1);
+          const rect = range.getBoundingClientRect();
+          if (!rect.width) continue;
+          let line = lines.find((line) => Math.abs(line.top - rect.top) < 3);
+          if (!line) { line = { top: rect.top, right: rect.right }; lines.push(line); }
+          line.right = Math.max(line.right, rect.right);
+        }
+      }
+      return { left: box.left - article.left, right: article.right - box.right, fontSize: parseFloat(getComputedStyle(paragraph).fontSize), trailingGaps: lines.slice(0, -1).map((line) => box.right - line.right) };
+    });
+    assert.ok(Math.abs(metrics.left - metrics.right) < 1, 'text column has equal left and right padding');
+    assert.ok(metrics.trailingGaps.length > 2, 'check multiple complete lines');
+    assert.ok(metrics.trailingGaps.every((gap) => gap <= metrics.fontSize * 1.5), `complete lines should use the available width: ${JSON.stringify(metrics)}`);
+    await page.screenshot({ path: `test-results/${engineName}-phone-margins.png` });
+    await noOverflow(page, 'phone text margins');
+  } finally { await context.close(); }
+});
+
 test("touch paragraph swipes toggle assistance without floating controls or accidental lookup", async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   try {

@@ -1687,7 +1687,12 @@ input[type="range"] { margin: 0; }
     pointer-events: auto;
   }
 
-  .japanese-paragraph { touch-action: pan-y pinch-zoom; }
+  .japanese-paragraph {
+    touch-action: pan-y pinch-zoom;
+    /* WebKit's pretty wrapping balances narrow Japanese paragraphs by
+       shortening every line, creating a false extra right-hand margin. */
+    text-wrap: wrap;
+  }
 
   .touch-reading-hint {
     display: block;
