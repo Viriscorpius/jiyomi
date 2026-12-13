@@ -15,17 +15,21 @@
     "dexie": "^4.0.11",
     "framer-motion": "^12.23.12",
     "lucide-react": "^0.468.0",
+    "papaparse": "^5.7.1",
     "perfect-freehand": "^1.2.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "read-excel-file": "^9.3.27",
     "vite": "^5.4.11",
     "wanakana": "^5.3.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",
+    "@types/papaparse": "^5.5.3",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.4",
+    "fflate": "^0.8.4",
     "typescript": "^5.6.3"
   }
 }

@@ -55,11 +55,30 @@ On each device, launch the app while online and wait for the offline-ready messa
 
 On touch screens, the paragraph assistance buttons are visually hidden. Swipe a Japanese paragraph right to toggle its translation, or left to toggle romaji; repeat the same swipe to hide it. Vertical movement scrolls normally, word taps open dictionary lookup, and assistance swipes are disabled in pen mode. Desktop users retain the paragraph buttons. The hidden actions remain available to screen readers and appear when focused using a keyboard.
 
+## Import readings from a spreadsheet
+
+In **Library → Import spreadsheet**, choose an `.xlsx`, `.csv`, or `.tsv` file. Select a worksheet for an Excel workbook, check the column selections, review the preview, and click **Import readings**. **Download CSV template** supplies sample headings and rows you can open in Excel, Numbers, or Google Sheets. For Google Sheets, download the sheet as Excel or CSV first. Save older `.xls` files as `.xlsx` before importing.
+
+The first row normally contains headings. The importer recognizes common English/Japanese headings and lets you choose different columns, or turn off the header option for a file without headings.
+
+| Column | How it is used |
+| --- | --- |
+| Japanese | Required; each row becomes one paragraph, preserving line breaks inside the cell. |
+| Translation | Optional reference translation for that paragraph. |
+| Romaji | Optional reference romaji for that paragraph. |
+| Title | Optional; rows with the same title become one reading. A blank title continues the previous reading. Without this column, all rows form one reading using the default title. |
+| Chapter | Optional; a blank chapter continues the previous chapter within that reading. |
+| Author / Source | Optional reading metadata. |
+
+The preview does not save anything. Missing Japanese text or conflicting metadata must be corrected before importing; completely blank rows are ignored. Imports add new readings and flashcard decks without replacing existing readings. Paragraphs keep their spreadsheet order. Import one selected worksheet at a time, up to 10 MB, 10,000 workbook rows, and 100 columns. CSV/TSV should use UTF-8; UTF-16 files with a byte-order mark are also supported.
+
+Import runs locally and works offline once the app is cached. Your imported readings stay on the device where you import them.
+
 ## Updates and local data
 
 Updates download in the background when online. If another app window is open, Settings shows **Reload to update** once the new version is fully cached. Finish edits before choosing it. Closing all app windows also lets a waiting update activate. Updating the app does not clear your library.
 
-Each device, browser, and website address has its own saved data. Your existing localhost library does not automatically move to GitHub Pages. Keep the same hosted address; changing it creates a separate storage location. Clearing site data, private browsing, or browser storage eviction can remove local data. Automatic sync and backup/import are not included in this change.
+Each device, browser, and website address has its own saved data. Your existing localhost library does not automatically move to GitHub Pages. Keep the same hosted address; changing it creates a separate storage location. Clearing site data, private browsing, or browser storage eviction can remove local data. Automatic sync and full-library backup/restore are not included.
 
 ## App icons
 

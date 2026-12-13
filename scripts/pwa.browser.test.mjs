@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { readFile, mkdir } from "node:fs/promises";
 import { join, extname } from "node:path";
 import { chromium, webkit, expect } from "@playwright/test";
+import { excelFixture } from "./spreadsheet-fixture.mjs";
 
 let browser, server, base, workerOverride;
 const prefix = "/yomi-reader/";
@@ -206,4 +207,132 @@ test("a new release waits for Reload to update and preserves the library", async
     assert.ok(keys.some((key) => key.endsWith(":browser-update-test")));
     assert.ok(original.caches.every((key) => !keys.includes(key)), "previous app cache removed after activation");
   } finally { workerOverride = undefined; await context.close(); }
+});
+
+async function readImportedData(page) {
+  return page.evaluate(async () => {
+    const database = await new Promise((resolve, reject) => {
+      const open = indexedDB.open('yomi-reader-v1');
+      open.onsuccess = () => resolve(open.result); open.onerror = () => reject(open.error);
+    });
+    const result = {};
+    for (const name of ['documents', 'paragraphs', 'chapters', 'decks']) {
+      result[name] = await new Promise((resolve, reject) => {
+        const request = database.transaction(name).objectStore(name).getAll();
+        request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
+      });
+    }
+    database.close();
+    return result;
+  });
+}
+
+test('spreadsheet CSV import previews grouped stories, preserves quoted Unicode and assistance offline', async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  try {
+    const page = await context.newPage(); page.setDefaultTimeout(15000);
+    await page.goto(base); await page.locator('.book-main').first().waitFor();
+    const original = await readImportedData(page);
+    await page.getByRole('navigation').getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByText('Ready for offline reading on this device.', { exact: true }).waitFor();
+    await context.setOffline(true);
+    await page.getByRole('navigation').getByRole('button', { name: 'Library', exact: true }).click();
+    await page.getByRole('button', { name: 'Import spreadsheet', exact: true }).click();
+    const csv = '\ufeffTitle,Japanese,Translation,Romaji,Author,Source,Chapter\r\n"CSV story","今日は「本」を読みます。","Today, I read a ""book"".","Kyou wa hon o yomimasu.",Reader,Notes,First\r\n,"日本語を\n勉強します。",Study Japanese.,Nihongo o benkyou shimasu.,,,\r\nSecond story,学校へ行きます。,I go to school.,Gakkou e ikimasu.,,,\r\n';
+    await page.getByLabel('Spreadsheet file', { exact: true }).setInputFiles({ name: 'readings.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+    await expect(page.getByText('2 readings · 3 paragraphs', { exact: true })).toBeVisible();
+    assert.equal((await readImportedData(page)).documents.length, original.documents.length, 'preview must not save anything');
+    await noOverflow(page, 'spreadsheet mobile preview');
+    await page.screenshot({ path: `test-results/${engineName}-spreadsheet-import.png`, fullPage: true });
+    await page.getByRole('button', { name: 'Import 2 readings', exact: true }).click();
+    await page.locator('.book-main').filter({ hasText: 'CSV story' }).waitFor();
+    await page.reload();
+    await page.getByRole('heading', { name: 'Second story', exact: true }).waitFor();
+    const saved = await readImportedData(page);
+    assert.equal(saved.documents.length, original.documents.length + 2);
+    const story = saved.documents.find((document) => document.title === 'CSV story');
+    assert.equal(story.author, 'Reader'); assert.equal(story.source, 'Notes');
+    const paragraphs = saved.paragraphs.filter((paragraph) => paragraph.documentId === story.id).sort((a, b) => a.order - b.order);
+    assert.equal(paragraphs.length, 2);
+    assert.equal(paragraphs[0].referenceTranslation, 'Today, I read a "book".');
+    assert.equal(paragraphs[0].referenceRomaji, 'Kyou wa hon o yomimasu.');
+    assert.equal(paragraphs[1].text, '日本語を\n勉強します。');
+    assert.equal(paragraphs[0].chapterId, paragraphs[1].chapterId);
+    assert.ok(saved.decks.some((deck) => deck.documentId === story.id));
+    await page.locator('.book-main').filter({ hasText: 'CSV story' }).click();
+    await page.getByRole('navigation').getByRole('button', { name: 'Reader', exact: true }).click();
+    await expect(page.locator('.japanese-paragraph').first()).toHaveText('今日は「本」を読みます。');
+  } finally { await context.close(); }
+});
+
+test('spreadsheet XLSX import selects worksheets and preserves paragraph order, chapters and reference text', async () => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  try {
+    const page = await context.newPage(); page.setDefaultTimeout(15000);
+    await page.goto(base); await page.locator('.book-main').first().waitFor();
+    await page.getByRole('button', { name: 'Import spreadsheet', exact: true }).click();
+    const workbook = excelFixture([
+      { name: 'Instructions', rows: [['Notes'], ['Choose Stories to import.']] },
+      { name: 'Stories', rows: [
+        ['タイトル', '日本語', '英訳', 'ローマ字', '章', '出典'],
+        ['Excel story', '日本の学校です。', 'A Japanese school.', 'Nihon no gakkou desu.', 'One', '001'],
+        ['', '今日は雨です。', 'It is raining today.', 'Kyou wa ame desu.', 'Two', ''],
+      ] },
+    ]);
+    await page.getByLabel('Spreadsheet file', { exact: true }).setInputFiles({ name: 'readings.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: workbook });
+    await page.getByLabel('Worksheet', { exact: true }).selectOption({ label: 'Stories' });
+    await expect(page.getByText('1 reading · 2 paragraphs', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Import 1 reading', exact: true }).click();
+    await page.locator('.book-main').filter({ hasText: 'Excel story' }).waitFor();
+    const saved = await readImportedData(page);
+    const document = saved.documents.find((document) => document.title === 'Excel story');
+    assert.equal(document.source, '001');
+    const paragraphs = saved.paragraphs.filter((paragraph) => paragraph.documentId === document.id).sort((a, b) => a.order - b.order);
+    assert.deepEqual(paragraphs.map((paragraph) => paragraph.text), ['日本の学校です。', '今日は雨です。']);
+    assert.equal(paragraphs[1].referenceTranslation, 'It is raining today.');
+    assert.equal(paragraphs[1].referenceRomaji, 'Kyou wa ame desu.');
+    assert.deepEqual(saved.chapters.filter((chapter) => chapter.documentId === document.id).sort((a, b) => a.order - b.order).map((chapter) => chapter.title), ['One', 'Two']);
+    await page.locator('.book-main').filter({ hasText: 'Excel story' }).click();
+    await page.getByRole('navigation').getByRole('button', { name: 'Reader', exact: true }).click();
+    const paragraph = page.locator('.paragraph-wrap').first();
+    await paragraph.getByRole('button', { name: 'Show translation', exact: true }).click();
+    await expect(paragraph.locator('.paragraph-translation')).toHaveText('A Japanese school.');
+    await paragraph.getByRole('button', { name: 'Show romaji', exact: true }).click();
+    await expect(paragraph.locator('.paragraph-romaji')).toHaveText('Nihon no gakkou desu.');
+  } finally { await context.close(); }
+});
+
+test('spreadsheet import validates rows and files and supports headerless TSV column mapping', async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  try {
+    const page = await context.newPage(); page.setDefaultTimeout(15000);
+    await page.goto(base); await page.locator('.book-main').first().waitFor();
+    const original = await readImportedData(page);
+    await page.getByRole('button', { name: 'Import spreadsheet', exact: true }).click();
+    const upload = async (name, text) => page.getByLabel('Spreadsheet file', { exact: true }).setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(text) });
+    await upload('old.xls', 'not an Excel workbook');
+    await expect(page.getByRole('alert')).toContainText('Save older .xls files as .xlsx first');
+    await upload('bad.csv', 'Japanese,Translation\n"unterminated');
+    await expect(page.getByRole('alert')).toContainText('invalid CSV');
+    await upload('missing.csv', 'Japanese,Translation\n本を読みます。,Read a book.\n,Missing Japanese');
+    await expect(page.getByRole('alert')).toContainText('Row 3 has no Japanese text');
+    await expect(page.getByRole('button', { name: 'Import 1 reading', exact: true })).toBeDisabled();
+    await page.getByLabel('Translation (optional)', { exact: true }).selectOption('0');
+    await expect(page.getByRole('alert')).toContainText('different spreadsheet column');
+    assert.equal((await readImportedData(page)).documents.length, original.documents.length);
+    await upload('TSV reading.tsv', '本を読みます。\tRead a book.\tHon o yomimasu.\n学校へ行きます。\tGo to school.\tGakkou e ikimasu.');
+    await page.getByLabel('First row contains column headings', { exact: true }).uncheck();
+    await page.getByLabel('Japanese text (required)', { exact: true }).selectOption('0');
+    await page.getByLabel('Translation (optional)', { exact: true }).selectOption('1');
+    await page.getByLabel('Romaji (optional)', { exact: true }).selectOption('2');
+    await expect(page.getByText('1 reading · 2 paragraphs', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Import 1 reading', exact: true }).click();
+    await page.locator('.book-main').filter({ hasText: 'TSV reading' }).waitFor();
+    const saved = await readImportedData(page);
+    assert.equal(saved.documents.length, original.documents.length + 1);
+    const document = saved.documents.find((document) => document.title === 'TSV reading');
+    const paragraphs = saved.paragraphs.filter((paragraph) => paragraph.documentId === document.id);
+    assert.equal(paragraphs.length, 2);
+    assert.equal(paragraphs.find((paragraph) => paragraph.order === 1).referenceRomaji, 'Hon o yomimasu.');
+  } finally { await context.close(); }
 });

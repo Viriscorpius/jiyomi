@@ -1643,6 +1643,23 @@ input[type="range"] { margin: 0; }
 
 .touch-reading-hint { display: none; }
 
+.library-header-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.spreadsheet-import .reading-form { min-width: 0; }
+.spreadsheet-import h1 { overflow-wrap: anywhere; }
+.spreadsheet-import label, .spreadsheet-import select, .spreadsheet-import input { min-width: 0; max-width: 100%; }
+.spreadsheet-import .template-download { justify-self: start; }
+.import-checkbox { display: flex; align-items: center; gap: 10px; }
+.import-checkbox input { width: auto; }
+.import-preview { min-width: 0; padding: 20px; border: 1px solid var(--line); background: var(--paper-strong); border-radius: 8px; }
+.import-preview h2, .import-preview h3 { margin-top: 0; }
+.import-preview-reading + .import-preview-reading { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
+.import-preview-paragraph { margin-top: 12px; overflow-wrap: anywhere; }
+.import-preview-paragraph p { white-space: pre-wrap; }
+.import-error { color: #9b3f35; line-height: 1.6; overflow-wrap: anywhere; }
+.theme-dark .import-error { color: #f0aaa0; }
+.import-error ul { padding-left: 22px; }
+.spreadsheet-import button:disabled { opacity: .55; cursor: default; }
+
 @media (hover: none) and (pointer: coarse) {
   /* Keep the existing actions available to screen readers and keyboards,
      while removing their visual footprint and touch interception. */

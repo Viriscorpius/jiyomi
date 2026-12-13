@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { db, deleteReadingDocument, initializeDatabase, uid } from "../db/database";
 import { sampleDocument } from "../db/sampleData";
 import { AddReading } from "../features/library/AddReading";
+import { ImportSpreadsheet } from "../features/library/ImportSpreadsheet";
 import { LibraryView } from "../features/library/LibraryView";
 import { ReaderView } from "../features/reader/ReaderView";
 import { VocabularyView } from "../features/vocabulary/VocabularyView";
@@ -14,7 +15,7 @@ import { useAsyncValue } from "../hooks/useLiveQuery";
 import { ReaderSettings } from "../types/domain";
 import { defaultSettings } from "../db/sampleData";
 
-export type Screen = "library" | "add" | "edit" | "reader" | "vocabulary" | "flashcards" | "annotations" | "settings";
+export type Screen = "library" | "add" | "import" | "edit" | "reader" | "vocabulary" | "flashcards" | "annotations" | "settings";
 
 export interface ContextJump {
   documentId: string;
@@ -165,6 +166,7 @@ export function App() {
               }}
               onOpen={(id) => openReader(id)}
               onAdd={() => setScreen("add")}
+              onImport={() => setScreen("import")}
               onEdit={(id) => {
                 setEditingDocumentId(id);
                 setScreen("edit");
@@ -176,6 +178,7 @@ export function App() {
               refreshKey={refreshKey}
             />
           )}
+          {screen === "import" && <ImportSpreadsheet onCancel={() => setScreen("library")} onImported={() => { invalidate(); setScreen("library"); }} />}
           {screen === "add" && (
             <AddReading
               onAdded={(id) => {

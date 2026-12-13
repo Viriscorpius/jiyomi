@@ -1,4 +1,4 @@
-import { BookOpen, Pencil, Plus, Trash2 } from "lucide-react";
+import { BookOpen, FileSpreadsheet, Pencil, Plus, Trash2 } from "lucide-react";
 import { db } from "../../db/database";
 import { useAsyncValue } from "../../hooks/useLiveQuery";
 import { ReadingDocument } from "../../types/domain";
@@ -8,12 +8,13 @@ interface LibraryViewProps {
   onSelect: (documentId: string) => void;
   onOpen: (documentId: string) => void;
   onAdd: () => void;
+  onImport: () => void;
   onEdit: (documentId: string) => void;
   onDelete: (document: ReadingDocument) => void;
   refreshKey: number;
 }
 
-export function LibraryView({ activeDocumentId, onSelect, onOpen, onAdd, onEdit, onDelete, refreshKey }: LibraryViewProps) {
+export function LibraryView({ activeDocumentId, onSelect, onOpen, onAdd, onImport, onEdit, onDelete, refreshKey }: LibraryViewProps) {
   const documents = useAsyncValue<ReadingDocument[]>(() => db.documents.orderBy("updatedAt").reverse().toArray(), [], [refreshKey]);
   const positions = useAsyncValue(() => db.readingPositions.toArray(), [], [refreshKey]);
   const vocabulary = useAsyncValue(() => db.vocabulary.toArray(), [], [refreshKey]);
@@ -25,10 +26,13 @@ export function LibraryView({ activeDocumentId, onSelect, onOpen, onAdd, onEdit,
         <div>
           <p className="eyebrow">Library</p>
         </div>
+        <div className="library-header-actions">
+        <button className="ghost-button" onClick={onImport}><FileSpreadsheet size={18} /> Import spreadsheet</button>
         <button className="primary-action" onClick={onAdd}>
           <Plus size={18} />
           Add Reading
         </button>
+        </div>
       </header>
 
       <div className="book-grid">
