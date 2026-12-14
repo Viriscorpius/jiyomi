@@ -156,15 +156,25 @@ test("touch paragraph swipes toggle assistance without floating controls or acci
         }, { start, dx, dy });
       }
     };
-    await swipe(90);
-    await expect(paragraph.locator('.paragraph-translation')).toBeVisible();
-    await expect(page.locator('.lookup-popover')).toHaveCount(0);
-    await swipe(90);
-    await expect(paragraph.locator('.paragraph-translation')).toHaveCount(0);
     await swipe(-90);
-    await expect(paragraph.locator('.paragraph-romaji')).toBeVisible();
-    await swipe(-90);
-    await expect(paragraph.locator('.paragraph-romaji')).toHaveCount(0);
+    await expect(paragraph.locator('.paragraph-translation, .paragraph-romaji')).toHaveCount(0);
+    for (let cycle = 0; cycle < 2; cycle++) {
+      await swipe(90);
+      await expect(paragraph.locator('.paragraph-romaji')).toBeVisible();
+      await expect(paragraph.locator('.paragraph-translation')).toHaveCount(0);
+      await expect(page.locator('.lookup-popover')).toHaveCount(0);
+      await swipe(-90);
+      await expect(paragraph.locator('.paragraph-romaji')).toBeVisible();
+      await expect(paragraph.locator('.paragraph-translation')).toHaveCount(0);
+      await swipe(90);
+      await expect(paragraph.locator('.paragraph-translation')).toBeVisible();
+      await expect(paragraph.locator('.paragraph-romaji')).toHaveCount(0);
+      await swipe(-90);
+      await expect(paragraph.locator('.paragraph-translation')).toBeVisible();
+      await expect(paragraph.locator('.paragraph-romaji')).toHaveCount(0);
+      await swipe(90);
+      await expect(paragraph.locator('.paragraph-translation, .paragraph-romaji')).toHaveCount(0);
+    }
     await swipe(15, -80);
     await expect(paragraph.locator('.paragraph-translation, .paragraph-romaji')).toHaveCount(0);
     await page.getByRole('button', { name: 'Pen mode', exact: true }).click();

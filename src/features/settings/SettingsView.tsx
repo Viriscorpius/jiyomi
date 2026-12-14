@@ -220,7 +220,7 @@ export function SettingsView({
       {activePanel === "appearance" && (
         <section className="settings-panel">
           <AppInstallation />
-          <p className="touch-reading-hint small-print">While reading, swipe a Japanese paragraph right to show its translation, or left to show romaji. Repeat the same swipe to hide it. Tap a word for its definition.</p>
+          <p className="touch-reading-hint small-print">Swipe a Japanese paragraph right to cycle through romaji, English, and closed. Left swipes have no reading action. Tap a word for its definition.</p>
           <div className="settings-grid">
             <label>
               Font size

@@ -382,12 +382,21 @@ export function ReaderView({ documentId, refreshKey, settings, jump, onBack, onC
     if (!touch) return;
     const dx = touch.clientX - start.x;
     const dy = touch.clientY - start.y;
-    if (Math.abs(dx) < 64 || Math.abs(dx) < Math.abs(dy) * 1.8) return;
+    if (dx < 64 || dx < Math.abs(dy) * 1.8) return;
     event.stopPropagation();
     ignoreLookupUntil.current = Date.now() + 500;
     setLookup(null);
-    if (dx > 0) void revealParagraphTranslation(paragraph);
-    else setRomajiParagraph((active) => active === paragraph.id ? null : paragraph.id);
+    if (romajiParagraph === paragraph.id) {
+      setRomajiParagraph(null);
+      setTranslationParagraph(paragraph.id);
+    } else if (translationParagraph === paragraph.id) {
+      setRomajiParagraph(null);
+      setTranslationParagraph(null);
+    } else {
+      setTranslationParagraph(null);
+      setRomajiParagraph(paragraph.id);
+      void savePosition(paragraph.id);
+    }
   };
 
   const turnPage = (direction: number) => {
