@@ -43,6 +43,50 @@ async function noOverflow(page, label) {
   assert.ok(size.content <= size.viewport + 1, `${label}: ${size.content}px content exceeds ${size.viewport}px screen`);
 }
 
+
+async function revealControls(page) {
+  if (await page.locator('.app.reading-mode').count()) {
+    await page.locator('.reader-shell').waitFor();
+    if (await page.getByRole('navigation').isVisible()) return;
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('navigation')).toBeVisible();
+  }
+}
+
+async function navigate(page, name) {
+  await revealControls(page);
+  await page.getByRole('navigation').getByRole('button', { name, exact: true }).click();
+}
+
+
+async function scrollReadingPage(page, context, delta) {
+  const before = await page.evaluate(() => window.scrollY);
+  const article = await page.locator('.reader-article').boundingBox();
+  const start = { x: article.x + 4, y: 400 };
+  if (engineName === 'chromium') {
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] });
+    for (let step = 1; step <= 4; step++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: start.x, y: start.y - delta * step / 4 }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.detach();
+  } else {
+    // Mobile WebKit has no native wheel/swipe driver in Playwright.
+    // Exercise touch intent and its resulting real page scroll together.
+    await page.evaluate(({ start, delta }) => {
+      const target = document.elementFromPoint(start.x, start.y);
+      const pointer = new Event('pointerdown', { bubbles: true });
+      Object.defineProperties(pointer, { clientX: { value: start.x }, clientY: { value: start.y } });
+      target.dispatchEvent(pointer);
+      const move = new Event('touchmove', { bubbles: true });
+      Object.defineProperty(move, 'touches', { value: [{ clientX: start.x, clientY: start.y - delta }] });
+      target.dispatchEvent(move);
+      window.scrollBy(0, delta);
+      target.dispatchEvent(new Event('pointercancel', { bubbles: true }));
+    }, { start, delta });
+  }
+  await expect.poll(() => page.evaluate(() => window.scrollY)).not.toBe(before);
+}
+
 for (const [name, width, height, touch] of [
   ["pc", 1440, 900, false], ["iphone", 390, 844, true],
   ["android", 412, 915, true], ["ipad", 768, 1024, true],
@@ -59,7 +103,7 @@ for (const [name, width, height, touch] of [
       await page.goto(base);
       await page.locator(".book-main").first().waitFor();
       await noOverflow(page, `${name} library`);
-      await page.getByRole("navigation").getByRole("button", { name: "Reader", exact: true }).click();
+      await navigate(page, 'Reader');
       const word = page.locator(".japanese-paragraph .reader-token").first();
       await word.waitFor();
       await word.click();
@@ -70,7 +114,7 @@ for (const [name, width, height, touch] of [
       await page.screenshot({ path: `test-results/${engineName}-${name}-reader.png` });
       await page.getByRole("button", { name: "Close lookup" }).click();
       await noOverflow(page, `${name} reader`);
-      await page.getByRole("navigation").getByRole("button", { name: "Settings", exact: true }).click();
+      await navigate(page, 'Settings');
       await page.getByText("Ready for offline reading on this device.", { exact: true }).waitFor();
       await noOverflow(page, `${name} settings`);
       for (const name of ["Parsing", "Definitions"]) {
@@ -88,7 +132,7 @@ test("phone text fills its centered column without a wide trailing gutter", asyn
   try {
     const page = await context.newPage(); page.setDefaultTimeout(15000);
     await page.goto(base); await page.locator('.book-main').first().waitFor();
-    await page.getByRole('navigation').getByRole('button', { name: 'Reader', exact: true }).click();
+    await navigate(page, 'Reader');
     await page.locator('.japanese-paragraph .reader-token').first().waitFor();
     await page.locator('main.screen').evaluate(async (element) => { await Promise.all(element.getAnimations().map((animation) => animation.finished)); });
     const metrics = await page.locator('.japanese-paragraph').first().evaluate((paragraph) => {
@@ -124,11 +168,10 @@ test("touch paragraph swipes toggle assistance without floating controls or acci
     page.setDefaultTimeout(15000);
     await page.goto(base);
     await page.locator('.book-main').first().waitFor();
-    await page.getByRole('navigation').getByRole('button', { name: 'Reader', exact: true }).click();
+    await navigate(page, 'Reader');
     const paragraph = page.locator('.paragraph-wrap').first();
     await paragraph.locator('.reader-token').first().waitFor();
-    const control = await paragraph.locator('.assist-peek').boundingBox();
-    assert.ok(control.width <= 1 && control.height <= 1, 'touch controls have no visual footprint');
+    await expect(paragraph.locator('.assist-peek')).toBeHidden();
     const cdp = engineName === 'chromium' ? await context.newCDPSession(page) : null;
     const swipe = async (dx, dy = 0) => {
       const rect = await paragraph.locator('.japanese-paragraph').boundingBox();
@@ -177,6 +220,7 @@ test("touch paragraph swipes toggle assistance without floating controls or acci
     }
     await swipe(15, -80);
     await expect(paragraph.locator('.paragraph-translation, .paragraph-romaji')).toHaveCount(0);
+    await revealControls(page);
     await page.getByRole('button', { name: 'Pen mode', exact: true }).click();
     await swipe(90);
     await expect(paragraph.locator('.paragraph-translation, .paragraph-romaji')).toHaveCount(0);
@@ -190,8 +234,9 @@ test("desktop assistance buttons still toggle translation and romaji", async () 
     page.setDefaultTimeout(15000);
     await page.goto(base);
     await page.locator('.book-main').first().waitFor();
-    await page.getByRole('navigation').getByRole('button', { name: 'Reader', exact: true }).click();
+    await navigate(page, 'Reader');
     const paragraph = page.locator('.paragraph-wrap').first();
+    await revealControls(page);
     await paragraph.getByRole('button', { name: 'Show translation', exact: true }).click();
     await expect(paragraph.locator('.paragraph-translation')).toBeVisible();
     await paragraph.getByRole('button', { name: 'Show romaji', exact: true }).click();
@@ -207,7 +252,7 @@ test("offline reload preserves a new reading and supports dictionary and vocabul
     page.setDefaultNavigationTimeout(15000);
     await page.goto(base);
     await page.locator(".book-main").first().waitFor();
-    await page.getByRole("navigation").getByRole("button", { name: "Settings", exact: true }).click();
+    await navigate(page, 'Settings');
     await page.getByText("Ready for offline reading on this device.", { exact: true }).waitFor();
     await context.setOffline(true);
     await page.reload();
@@ -218,11 +263,11 @@ test("offline reload preserves a new reading and supports dictionary and vocabul
     await page.locator(".japanese-paragraph .reader-token").first().click();
     await page.locator(".meaning-line").waitFor();
     await page.getByRole("button", { name: "Save word", exact: true }).click();
-    await page.getByRole("navigation").getByRole("button", { name: "Library", exact: true }).click();
+    await navigate(page, 'Library');
     await page.reload();
     await page.getByRole("heading", { name: "Offline test reading", exact: true }).waitFor();
     await page.locator(".book-main").filter({ hasText: "Offline test reading" }).click();
-    await page.getByRole("navigation").getByRole("button", { name: "Vocabulary", exact: true }).click();
+    await navigate(page, 'Vocabulary');
     await page.locator(".vocab-row").first().waitFor();
   } finally { await context.close(); }
 });
@@ -234,7 +279,7 @@ test("a new release waits for Reload to update and preserves the library", async
     page.setDefaultTimeout(15000);
     await page.goto(base);
     await page.locator(".book-main").first().waitFor();
-    await page.getByRole("navigation").getByRole("button", { name: "Settings", exact: true }).click();
+    await navigate(page, 'Settings');
     await page.getByText("Ready for offline reading on this device.", { exact: true }).waitFor();
     const original = await page.evaluate(async () => ({
       worker: navigator.serviceWorker.controller.scriptURL,
@@ -277,10 +322,10 @@ test('spreadsheet CSV import previews grouped stories, preserves quoted Unicode 
     const page = await context.newPage(); page.setDefaultTimeout(15000);
     await page.goto(base); await page.locator('.book-main').first().waitFor();
     const original = await readImportedData(page);
-    await page.getByRole('navigation').getByRole('button', { name: 'Settings', exact: true }).click();
+    await navigate(page, 'Settings');
     await page.getByText('Ready for offline reading on this device.', { exact: true }).waitFor();
     await context.setOffline(true);
-    await page.getByRole('navigation').getByRole('button', { name: 'Library', exact: true }).click();
+    await navigate(page, 'Library');
     await page.getByRole('button', { name: 'Import spreadsheet', exact: true }).click();
     const csv = '\ufeffTitle,Japanese,Translation,Romaji,Author,Source,Chapter\r\n"CSV story","今日は「本」を読みます。","Today, I read a ""book"".","Kyou wa hon o yomimasu.",Reader,Notes,First\r\n,"日本語を\n勉強します。",Study Japanese.,Nihongo o benkyou shimasu.,,,\r\nSecond story,学校へ行きます。,I go to school.,Gakkou e ikimasu.,,,\r\n';
     await page.getByLabel('Spreadsheet file', { exact: true }).setInputFiles({ name: 'readings.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
@@ -304,7 +349,7 @@ test('spreadsheet CSV import previews grouped stories, preserves quoted Unicode 
     assert.equal(paragraphs[0].chapterId, paragraphs[1].chapterId);
     assert.ok(saved.decks.some((deck) => deck.documentId === story.id));
     await page.locator('.book-main').filter({ hasText: 'CSV story' }).click();
-    await page.getByRole('navigation').getByRole('button', { name: 'Reader', exact: true }).click();
+    await navigate(page, 'Reader');
     await expect(page.locator('.japanese-paragraph').first()).toHaveText('今日は「本」を読みます。');
   } finally { await context.close(); }
 });
@@ -337,8 +382,9 @@ test('spreadsheet XLSX import selects worksheets and preserves paragraph order, 
     assert.equal(paragraphs[1].referenceRomaji, 'Kyou wa ame desu.');
     assert.deepEqual(saved.chapters.filter((chapter) => chapter.documentId === document.id).sort((a, b) => a.order - b.order).map((chapter) => chapter.title), ['One', 'Two']);
     await page.locator('.book-main').filter({ hasText: 'Excel story' }).click();
-    await page.getByRole('navigation').getByRole('button', { name: 'Reader', exact: true }).click();
+    await navigate(page, 'Reader');
     const paragraph = page.locator('.paragraph-wrap').first();
+    await revealControls(page);
     await paragraph.getByRole('button', { name: 'Show translation', exact: true }).click();
     await expect(paragraph.locator('.paragraph-translation')).toHaveText('A Japanese school.');
     await paragraph.getByRole('button', { name: 'Show romaji', exact: true }).click();
@@ -378,5 +424,75 @@ test('spreadsheet import validates rows and files and supports headerless TSV co
     const paragraphs = saved.paragraphs.filter((paragraph) => paragraph.documentId === document.id);
     assert.equal(paragraphs.length, 2);
     assert.equal(paragraphs.find((paragraph) => paragraph.order === 1).referenceRomaji, 'Hon o yomimasu.');
+  } finally { await context.close(); }
+});
+
+
+test('reading mode hides controls, reveals them on blank taps, and protects word lookup and pen tools', async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    const page = await context.newPage(); page.setDefaultTimeout(15000);
+    await page.goto(base); await page.locator('.book-main').first().waitFor();
+    await navigate(page, 'Reader');
+    await page.locator('.japanese-paragraph .reader-token').first().waitFor();
+    await page.locator('main.screen').evaluate(async (element) => { await Promise.all(element.getAnimations().map((animation) => animation.finished)); });
+    const nav = page.getByRole('navigation', { includeHidden: true });
+    const topbar = page.locator('.reader-topbar');
+    await expect(nav).toBeHidden(); await expect(topbar).toBeHidden();
+    await expect(page.locator('.page-turn:visible, .assist-peek:visible, .reader-progress:visible')).toHaveCount(0);
+    await expect(page.locator('.reader-controls-hint')).toBeVisible();
+    const article = page.locator('.reader-article');
+    const before = await article.boundingBox();
+    await article.click({ position: { x: 4, y: 100 } });
+    await expect(nav).toBeVisible(); await expect(topbar).toBeVisible();
+    const after = await article.boundingBox();
+    assert.ok(Math.abs(before.x - after.x) < 1 && Math.abs(before.y - after.y) < 1 && Math.abs(before.width - after.width) < 1, 'controls overlay the page without moving the text');
+    await expect(page.locator('.reader-controls-hint')).toHaveCount(0);
+    await article.click({ position: { x: 4, y: 100 } });
+    await expect(nav).toBeHidden(); await expect(topbar).toBeHidden();
+    await page.locator('.japanese-paragraph .reader-token').first().click();
+    await expect(page.locator('.lookup-popover')).toBeVisible();
+    await expect(nav).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.lookup-popover')).toHaveCount(0);
+    await expect(nav).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(nav).toBeVisible();
+    await page.getByRole('button', { name: 'Pen mode', exact: true }).click();
+    await scrollReadingPage(page, context, 80);
+    await expect(page.locator('.pen-toolbar')).toBeVisible();
+    await expect(nav).toBeVisible();
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await scrollReadingPage(page, context, -80);
+    await expect(nav).toBeHidden();
+    await page.keyboard.press('Tab');
+    await expect(nav).toBeVisible();
+    await navigate(page, 'Library'); await page.locator('.book-main').first().waitFor();
+    await expect(nav).toBeVisible();
+    await navigate(page, 'Reader'); await page.locator('.japanese-paragraph').first().waitFor();
+    await expect(nav).toBeHidden();
+    await expect(page.locator('.reader-controls-hint')).toHaveCount(0);
+    await page.locator('main.screen').evaluate(async (element) => { await Promise.all(element.getAnimations().map((animation) => animation.finished)); });
+    await page.screenshot({ path: 'test-results/' + engineName + '-reading-mode.png' });
+  } finally { await context.close(); }
+});
+
+test('desktop reading mode centers the text and reveals navigation without moving it', async () => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  try {
+    const page = await context.newPage(); page.setDefaultTimeout(15000);
+    await page.goto(base); await page.locator('.book-main').first().waitFor();
+    await navigate(page, 'Reader'); await page.locator('.japanese-paragraph').first().waitFor();
+    await page.locator('main.screen').evaluate(async (element) => { await Promise.all(element.getAnimations().map((animation) => animation.finished)); });
+    await expect(page.locator('.reader-topbar')).toBeHidden();
+    const article = page.locator('.reader-article');
+    const before = await article.boundingBox();
+    assert.ok(Math.abs(before.x - (1440 - before.width) / 2) < 1, 'no space reserved for the hidden sidebar');
+    await article.click({ position: { x: 4, y: 100 } });
+    await expect(page.getByRole('navigation')).toBeVisible();
+    const after = await article.boundingBox();
+    assert.ok(Math.abs(before.x - after.x) < 1 && Math.abs(before.width - after.width) < 1);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.reader-topbar')).toBeHidden();
   } finally { await context.close(); }
 });

@@ -28,6 +28,8 @@ import { Annotation, DictionaryEntry, Paragraph, PenStroke, ReaderSettings, Toke
 import { ContextJump } from "../../app/App";
 
 interface ReaderViewProps {
+  controlsVisible: boolean;
+  onControlsChange: (visible: boolean) => void;
   documentId: string;
   refreshKey: number;
   settings: ReaderSettings;
@@ -52,7 +54,7 @@ interface LookupState {
   mode: "word" | "selection";
 }
 
-export function ReaderView({ documentId, refreshKey, settings, jump, onBack, onChange, onEditParsing, onEditDefinition }: ReaderViewProps) {
+export function ReaderView({ controlsVisible, onControlsChange, documentId, refreshKey, settings, jump, onBack, onChange, onEditParsing, onEditDefinition }: ReaderViewProps) {
   const [documentTitle, setDocumentTitle] = useState("");
   const [paragraphs, setParagraphs] = useState<Paragraph[]>([]);
   const [tokens, setTokens] = useState<Record<string, Token[]>>({});
@@ -73,6 +75,75 @@ export function ReaderView({ documentId, refreshKey, settings, jump, onBack, onC
   const paragraphRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const assistanceTouch = useRef<{ id: number; x: number; y: number; started: number } | null>(null);
   const ignoreLookupUntil = useRef(0);
+  const blankTap = useRef<{ x: number; y: number; blocked: boolean; moved: boolean } | null>(null);
+  const scrollIntentUntil = useRef(0);
+  const [showControlsHint, setShowControlsHint] = useState(() => {
+    try { return localStorage.getItem("yomi-reader-controls-hint-seen") !== "true"; }
+    catch { return true; }
+  });
+
+  useEffect(() => { onControlsChange(false); }, [documentId, onControlsChange]);
+  useEffect(() => { if (controlsVisible) scrollIntentUntil.current = 0; }, [controlsVisible]);
+
+  useEffect(() => {
+    if (!showControlsHint) return;
+    try { localStorage.setItem("yomi-reader-controls-hint-seen", "true"); } catch { /* Storage can be unavailable in private browsing. */ }
+    const timer = window.setTimeout(() => setShowControlsHint(false), 5000);
+    return () => window.clearTimeout(timer);
+  }, [showControlsHint]);
+
+  useEffect(() => {
+    const onScroll = (event: Event) => {
+      if (blankTap.current) blankTap.current.moved = true;
+      const target = event.target;
+      if (target instanceof Element && target.closest(".lookup-popover, .note-modal, .pen-toolbar, .shell-nav")) return;
+      if (penMode || showNoteComposer || lookup) return;
+      // Ignore scrolls caused by layout, focus, or restoring reading position.
+      if (Date.now() > scrollIntentUntil.current) return;
+      if (document.activeElement instanceof HTMLElement && document.activeElement.closest(".reader-controls-access")) document.activeElement.blur();
+      onControlsChange(false);
+      setShowControlsHint(false);
+    };
+    const onWheel = () => { scrollIntentUntil.current = Date.now() + 1500; };
+    const onTouchMove = (event: globalThis.TouchEvent) => {
+      const start = blankTap.current, touch = event.touches[0];
+      if (start && touch && Math.abs(touch.clientY - start.y) > 12 && Math.abs(touch.clientY - start.y) > Math.abs(touch.clientX - start.x)) scrollIntentUntil.current = Date.now() + 1500;
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target;
+      if (event.isComposing || (target instanceof Element && target.closest("input, textarea, select, [contenteditable='true']") && event.key !== "Escape")) return;
+      if (["PageDown", "PageUp", "ArrowDown", "ArrowUp", "Home", "End", " "].includes(event.key) && !(target instanceof Element && target.closest("button, a, [role='button']"))) scrollIntentUntil.current = Date.now() + 1500;
+      if (event.key === "Tab") {
+        onControlsChange(true);
+        setShowControlsHint(false);
+      } else if (event.key === "Escape" && !event.repeat) {
+        if (showNoteComposer) setShowNoteComposer(false);
+        else if (lookup) setLookup(null);
+        else if (penMode) setPenMode(false);
+        else {
+          if (controlsVisible && target instanceof HTMLElement) target.blur();
+          onControlsChange(!controlsVisible);
+        }
+        setShowControlsHint(false);
+      }
+    };
+    window.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    window.addEventListener("wheel", onWheel, { passive: true });
+    window.addEventListener("touchmove", onTouchMove, { passive: true });
+    window.addEventListener("keydown", onKeyDown);
+    return () => { window.removeEventListener("scroll", onScroll, true); window.removeEventListener("wheel", onWheel); window.removeEventListener("touchmove", onTouchMove); window.removeEventListener("keydown", onKeyDown); };
+  }, [controlsVisible, onControlsChange, penMode, showNoteComposer, lookup]);
+
+  const toggleControlsOnBlankTap = (event: MouseEvent<HTMLElement>) => {
+    const target = event.target as Element;
+    const start = blankTap.current;
+    blankTap.current = null;
+    if (penMode || showNoteComposer || start?.blocked || start?.moved || Date.now() < ignoreLookupUntil.current || window.getSelection()?.toString()) return;
+    if (start && (Math.abs(event.clientX - start.x) > 12 || Math.abs(event.clientY - start.y) > 12)) return;
+    if (target.closest("button, a, input, textarea, select, summary, .reader-token, .lookup-popover, .note-modal, .pen-toolbar, .paragraph-translation, .paragraph-romaji")) return;
+    onControlsChange(!controlsVisible);
+    setShowControlsHint(false);
+  };
 
   useEffect(() => {
     let alive = true;
@@ -464,8 +535,14 @@ export function ReaderView({ documentId, refreshKey, settings, jump, onBack, onC
   } as React.CSSProperties;
 
   return (
-    <section className={penMode ? "reader-shell pen-active" : "reader-shell"} onMouseUp={handleSelection} onTouchEnd={() => { window.setTimeout(() => { if (Date.now() >= ignoreLookupUntil.current) void handleSelection(); }, 300); }}>
-      <header className="reader-topbar">
+    <section className={penMode ? "reader-shell pen-active" : "reader-shell"} onClick={toggleControlsOnBlankTap}
+      onPointerDownCapture={(event) => { blankTap.current = { x: event.clientX, y: event.clientY, blocked: Boolean(lookup || showNoteComposer || penMode), moved: false }; }}
+      onPointerMoveCapture={(event) => { if (blankTap.current && (Math.abs(event.clientX - blankTap.current.x) > 12 || Math.abs(event.clientY - blankTap.current.y) > 12)) blankTap.current.moved = true; }}
+      onPointerCancelCapture={() => { if (blankTap.current) blankTap.current.moved = true; }}
+      onMouseUp={handleSelection} onTouchEnd={() => { window.setTimeout(() => { if (Date.now() >= ignoreLookupUntil.current) void handleSelection(); }, 300); }}>
+      <button className="reader-controls-access" aria-expanded={controlsVisible} onClick={(event) => { event.stopPropagation(); if (controlsVisible) event.currentTarget.blur(); onControlsChange(!controlsVisible); setShowControlsHint(false); }}>{controlsVisible ? "Hide reading controls" : "Show reading controls"}</button>
+      {showControlsHint && !controlsVisible && <p className="reader-controls-hint" role="status">Tap blank space to show controls</p>}
+      <header className="reader-topbar" hidden={!controlsVisible}>
         <button className="reader-link" onClick={onBack}>
           <ArrowLeft size={18} />
           Library
@@ -474,7 +551,7 @@ export function ReaderView({ documentId, refreshKey, settings, jump, onBack, onC
           <button title="Reader settings" className="icon-button">
             <Settings2 size={18} />
           </button>
-          <button title="Pen mode" className={penMode ? "icon-button active" : "icon-button"} onClick={() => setPenMode((value) => !value)}>
+          <button title="Pen mode" className={penMode ? "icon-button active" : "icon-button"} onClick={() => { setPenMode((value) => !value); onControlsChange(true); }}>
             <Pen size={18} />
           </button>
           <button title="More" className="icon-button">
@@ -495,13 +572,13 @@ export function ReaderView({ documentId, refreshKey, settings, jump, onBack, onC
       <article className={assistOpen ? "reader-article assist-open" : "reader-article"} style={articleStyle}>
         {pageCount > 1 && (
           <>
-            <button className="page-turn page-turn-prev" title="Previous page" onClick={() => turnPage(-1)} disabled={safePageIndex === 0}>
+            <button className="page-turn page-turn-prev" title="Previous page" hidden={!controlsVisible} onClick={() => turnPage(-1)} disabled={safePageIndex === 0}>
               <ChevronLeft size={22} />
             </button>
-            <button className="page-turn page-turn-next" title="Next page" onClick={() => turnPage(1)} disabled={safePageIndex >= pageCount - 1}>
+            <button className="page-turn page-turn-next" title="Next page" hidden={!controlsVisible} onClick={() => turnPage(1)} disabled={safePageIndex >= pageCount - 1}>
               <ChevronRight size={22} />
             </button>
-            <div className="page-count-indicator">{safePageIndex + 1} / {pageCount}</div>
+            <div className="page-count-indicator" hidden={!controlsVisible}>{safePageIndex + 1} / {pageCount}</div>
           </>
         )}
         {safePageIndex === 0 && (
@@ -541,7 +618,7 @@ export function ReaderView({ documentId, refreshKey, settings, jump, onBack, onC
                 tokens: tokens[paragraph.id] ?? [{ surface: paragraph.text, start: 0, end: paragraph.text.length }],
               })}
             </p>
-            <div className="assist-peek">
+            <div className="assist-peek" hidden={!controlsVisible}>
               <button className="assist-peek-button" title="Show translation" aria-label="Show translation" aria-expanded={translationParagraph === paragraph.id} onClick={() => revealParagraphTranslation(paragraph)}>
                 <Languages size={15} />
               </button>
@@ -565,7 +642,7 @@ export function ReaderView({ documentId, refreshKey, settings, jump, onBack, onC
             />
           </div>
         ))}
-        <footer className="reader-progress">{pageCount > 1 ? `Page ${safePageIndex + 1} of ${pageCount}` : "Article 1"} · {Math.round(progress * 100)}%</footer>
+        <footer className="reader-progress" hidden={!controlsVisible}>{pageCount > 1 ? `Page ${safePageIndex + 1} of ${pageCount}` : "Article 1"} · {Math.round(progress * 100)}%</footer>
       </article>
 
       {lookup && (

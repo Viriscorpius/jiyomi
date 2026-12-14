@@ -27,6 +27,7 @@ export interface ContextJump {
 export function App() {
   const [ready, setReady] = useState(false);
   const [screen, setScreen] = useState<Screen>("library");
+  const [readerControlsVisible, setReaderControlsVisible] = useState(false);
   const [activeDocumentId, setActiveDocumentId] = useState(sampleDocument.id);
   const [editingDocumentId, setEditingDocumentId] = useState<string | undefined>();
   const [contextJump, setContextJump] = useState<ContextJump | undefined>();
@@ -75,6 +76,7 @@ export function App() {
   );
 
   const openReader = (documentId: string, jump?: ContextJump) => {
+    setReaderControlsVisible(false);
     setActiveDocumentId(documentId);
     setContextJump(jump);
     setScreen("reader");
@@ -117,8 +119,8 @@ export function App() {
   }
 
   return (
-    <div className={`app theme-${visualTheme}`}>
-      <nav className="shell-nav" aria-label="Primary">
+    <div className={`app theme-${visualTheme}${screen === "reader" ? ` reading-mode reading-controls-${readerControlsVisible ? "visible" : "hidden"}` : ""}`}>
+      <nav className="shell-nav" aria-label="Primary" hidden={screen === "reader" && !readerControlsVisible}>
         <button className="brand" onClick={() => setScreen("library")}>
           <NotebookPen size={22} />
           <span>Yomi Reader</span>
@@ -131,6 +133,7 @@ export function App() {
                 key={item.id}
                 className={screen === item.id ? "nav-link active" : "nav-link"}
                 onClick={() => {
+                  if (item.id === "reader" && screen !== "reader") setReaderControlsVisible(false);
                   if (item.id === "settings") {
                     setParsingDraft("");
                     setDefinitionDraft("");
@@ -200,6 +203,8 @@ export function App() {
           )}
           {screen === "reader" && (
             <ReaderView
+              controlsVisible={readerControlsVisible}
+              onControlsChange={setReaderControlsVisible}
               documentId={activeDocumentId}
               refreshKey={refreshKey}
               settings={settings}

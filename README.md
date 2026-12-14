@@ -55,6 +55,12 @@ On each device, launch the app while online and wait for the offline-ready messa
 
 On touch screens, the paragraph assistance buttons are visually hidden. Swipe a Japanese paragraph right to cycle through **romaji → English → closed**. Each right swipe advances one step, and only one version is shown at a time. Left swipes have no reading action. Vertical movement scrolls normally, word taps open dictionary lookup, and assistance swipes are disabled in pen mode. Desktop users retain the paragraph buttons. The hidden actions remain available to screen readers and appear when focused using a keyboard.
 
+## Distraction-free reading
+
+The reader opens with the top toolbar, navigation, page arrows, and progress controls hidden. Tap or click blank space in a margin or between paragraphs to show them; tap blank space again or resume scrolling to hide them. Controls appear as overlays without shifting the text, and desktop reading is centered without reserving a sidebar. Word taps and paragraph swipes keep their existing actions. Scrolling a lookup menu or using pen/note tools keeps those tools available.
+
+A brief first-use hint explains how to reveal controls. On a keyboard, **Escape** toggles the controls (or dismisses an open lookup/tool first), and **Tab** reveals them for navigation. Screen readers can activate **Show reading controls**. Library and Settings keep their normal navigation.
+
 ## Import readings from a spreadsheet
 
 In **Library → Import spreadsheet**, choose an `.xlsx`, `.csv`, or `.tsv` file. Select a worksheet for an Excel workbook, check the column selections, review the preview, and click **Import readings**. **Download CSV template** supplies sample headings and rows you can open in Excel, Numbers, or Google Sheets. For Google Sheets, download the sheet as Excel or CSV first. Save older `.xls` files as `.xlsx` before importing.
