@@ -22,7 +22,7 @@ internal static class YomiReaderLauncher
         }
         catch (Exception error)
         {
-            MessageBox.Show(error.Message, "Yomi Reader", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(error.Message, "Jiyomi", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
     }

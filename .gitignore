@@ -6,3 +6,5 @@ dist/
 !public/icons/*.png
 .idea/
 test-results/
+/Jiyomi.html
+/Yomi Reader.html

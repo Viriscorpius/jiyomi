@@ -4,6 +4,7 @@ import { db } from "../../db/database";
 import { bundledLookup, normalizeJapaneseLookup } from "../../services/dictionary/bundledLexicon";
 import { DictionaryEntry, ReaderSettings, ReadingDocument, ThemeName, TokenOverride } from "../../types/domain";
 import { AppInstallation } from "./AppInstallation";
+import { LibraryBackup } from "./LibraryBackup";
 
 type SettingsPanel = "appearance" | "parsing" | "definitions";
 const paperThemes: Array<{ id: ThemeName; label: string; detail: string }> = [
@@ -220,6 +221,7 @@ export function SettingsView({
       {activePanel === "appearance" && (
         <section className="settings-panel">
           <AppInstallation />
+          <LibraryBackup onRestored={onChange} />
           <p className="touch-reading-hint small-print">Tap a margin or paragraph gap to show or hide reading controls. Scrolling hides them. Swipe a Japanese paragraph right to cycle through romaji, English, and closed. Left swipes have no reading action. Tap a word for its definition.</p>
           <div className="settings-grid">
             <label>

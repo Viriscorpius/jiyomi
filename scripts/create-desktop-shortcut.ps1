@@ -78,7 +78,7 @@ try {
 }
 
 Write-Output "Icon: $iconPath"
-$launcherPath = Join-Path $assetPath 'Yomi Reader.exe'
+$launcherPath = Join-Path $assetPath 'Jiyomi.exe'
 $compilerPath = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 & $compilerPath /nologo /target:winexe "/win32icon:$iconPath" "/out:$launcherPath" /reference:System.Windows.Forms.dll (Join-Path $PSScriptRoot 'YomiReaderLauncher.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Launcher compilation failed.' }
@@ -87,8 +87,8 @@ if ($check.ExitCode -ne 0) { throw 'Launcher target verification failed.' }
 Write-Output "Launcher: $launcherPath"
 if ($Install) {
     $desktopPath = [Environment]::GetFolderPath('Desktop')
-    $shortcutPath = Join-Path $desktopPath 'Yomi Reader.lnk'
-    $desktopLauncherPath = Join-Path $desktopPath 'Yomi Reader.exe'
+    $shortcutPath = Join-Path $desktopPath 'Jiyomi.lnk'
+    $desktopLauncherPath = Join-Path $desktopPath 'Jiyomi.exe'
     Copy-Item -LiteralPath $launcherPath -Destination $desktopLauncherPath -Force
     if ((Get-FileHash -LiteralPath $launcherPath).Hash -ne (Get-FileHash -LiteralPath $desktopLauncherPath).Hash) { throw 'Desktop launcher verification failed.' }
     if (Test-Path -LiteralPath $shortcutPath) {

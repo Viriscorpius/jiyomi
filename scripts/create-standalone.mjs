@@ -23,7 +23,7 @@ const standalone = `<!doctype html>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Yomi Reader</title>
+    <title>Jiyomi</title>
     <style>${style}</style>
   </head>
   <body>
@@ -35,6 +35,8 @@ ${script}
 </html>
 `;
 
+await writeFile(join(root, "Jiyomi.html"), standalone, "utf8");
+// Keep existing desktop shortcuts working after the display-name change.
 await writeFile(join(root, "Yomi Reader.html"), standalone, "utf8");
 
 async function inlineCssAssets(css, cssDir) {

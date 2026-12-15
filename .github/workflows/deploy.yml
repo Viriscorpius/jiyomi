@@ -1,4 +1,4 @@
-name: Deploy Yomi Reader to GitHub Pages
+name: Deploy Jiyomi to GitHub Pages
 
 on:
   push:

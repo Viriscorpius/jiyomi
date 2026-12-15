@@ -13,8 +13,9 @@ const mime = { ".html": "text/html", ".js": "application/javascript", ".css": "t
 before(async () => {
   server = createServer(async (req, res) => {
     const path = new URL(req.url, "http://localhost").pathname;
-    if (!path.startsWith(prefix) || path.includes("..")) { res.writeHead(404).end(); return; }
-    const file = path.slice(prefix.length) || "index.html";
+    const matchedPrefix = [prefix, "/jiyomi/"].find((value) => path.startsWith(value));
+    if (!matchedPrefix || path.includes("..")) { res.writeHead(404).end(); return; }
+    const file = path.slice(matchedPrefix.length) || "index.html";
     try {
       const bytes = file === "sw.js" && workerOverride ? workerOverride : await readFile(join(process.cwd(), "dist", file));
       res.writeHead(200, { "Content-Type": mime[extname(file)] || "application/octet-stream" }).end(bytes);
@@ -369,6 +370,133 @@ async function readImportedData(page) {
     return result;
   });
 }
+
+async function allSavedData(page) {
+  return page.evaluate(async () => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('yomi-reader-v1');
+      request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
+    });
+    const tables = {};
+    for (const name of db.objectStoreNames) {
+      tables[name] = await new Promise((resolve, reject) => {
+        const request = db.transaction(name).objectStore(name).getAll();
+        request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
+      });
+    }
+    db.close(); return tables;
+  });
+}
+
+test('Jiyomi and legacy addresses share existing readings, progress and study data; both work offline', async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    const page = await context.newPage(); page.setDefaultTimeout(15000);
+    await page.goto(base); await page.locator('.book-main').first().waitFor();
+    await page.getByRole('button', { name: 'Add Reading', exact: true }).first().click();
+    await page.getByLabel('Title', { exact: true }).fill('Preserved Jiyomi reading');
+    await page.locator('textarea').first().fill('日本の学校で本を読みます。\n\n日本の本です。');
+    await page.getByRole('button', { name: 'Add to Library', exact: true }).click();
+    await page.locator('.japanese-paragraph .reader-token').first().click();
+    await page.locator('.meaning-line').waitFor();
+    await page.getByRole('button', { name: 'Save word', exact: true }).click();
+    await navigate(page, 'Settings');
+    await page.getByText('Ready for offline reading on this device.', { exact: true }).waitFor();
+    const original = await allSavedData(page);
+    assert.ok(original.readingPositions.length && original.vocabulary.length);
+    await page.goto(new URL('/jiyomi/', base).href);
+    await page.locator('.book-main').first().waitFor();
+    await expect(page).toHaveTitle('Jiyomi');
+    assert.deepEqual(await allSavedData(page), original);
+    await navigate(page, 'Settings');
+    await page.getByText('Ready for offline reading on this device.', { exact: true }).waitFor();
+    const identity = await page.evaluate(async () => {
+      const link = document.querySelector('link[rel="manifest"]').href;
+      const manifest = await (await fetch(link)).json();
+      return { id: new URL(manifest.id, location.origin).href, scope: new URL(manifest.scope, link).pathname };
+    });
+    assert.equal(identity.id, new URL('/', base).href);
+    assert.equal(identity.scope, '/jiyomi/');
+    await context.setOffline(true);
+    for (const url of [base, new URL('/jiyomi/', base).href]) {
+      await page.goto(url); await page.getByRole('heading', { name: 'Preserved Jiyomi reading', exact: true }).waitFor();
+      assert.deepEqual(await allSavedData(page), original);
+    }
+  } finally { await context.close(); }
+});
+
+test('full library backup previews, rejects invalid data and restores all stores without duplicates or deleting other readings', async () => {
+  const source = await browser.newContext(), destination = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    const page = await source.newPage(); page.setDefaultTimeout(15000);
+    await page.goto(base); await page.locator('.book-main').first().waitFor();
+    await navigate(page, 'Settings');
+    // Populate every optional store in this isolated test browser, including reviewed cards and pen data.
+    await page.evaluate(async () => {
+      const db = await new Promise((resolve) => { const r = indexedDB.open('yomi-reader-v1'); r.onsuccess = () => resolve(r.result); });
+      const get = (name) => new Promise((resolve) => { const r = db.transaction(name).objectStore(name).getAll(); r.onsuccess = () => resolve(r.result); });
+      const paragraph = (await get('paragraphs'))[0], now = new Date().toISOString();
+      const location = { documentId: paragraph.documentId, chapterId: paragraph.chapterId, paragraphId: paragraph.id };
+      const rows = {
+        vocabulary: { id: 'backup-vocab', expression: '日本', ...location, createdAt: now, updatedAt: now, reviewCount: 3, correctCount: 2, incorrectCount: 1 },
+        reviews: { id: 'backup-review', vocabularyId: 'backup-vocab', rating: 'good', createdAt: now },
+        tokenOverrides: { id: 'backup-token', documentId: paragraph.documentId, expression: '日本', mode: 'keep', createdAt: now, updatedAt: now },
+        translations: { id: 'backup-translation', text: '日本', translation: 'Japan', provider: 'local', sourceLanguage: 'ja', targetLanguage: 'en', createdAt: now },
+        annotations: { id: 'backup-note', ...location, kind: 'note', text: '日本', characterStart: 0, characterEnd: 2, note: 'Keep this note', createdAt: now, updatedAt: now },
+        penStrokes: { id: 'backup-pen', ...location, color: '#123456', size: 2, tool: 'pen', points: [[.1, .2], [.3, .4]], createdAt: now },
+        readingPositions: { documentId: paragraph.documentId, paragraphId: paragraph.id, progress: .42, updatedAt: now },
+      };
+      const settings = (await get('settings'))[0]; rows.settings = { ...settings, fontSize: 27 };
+      const tx = db.transaction(Object.keys(rows), 'readwrite');
+      for (const [name, row] of Object.entries(rows)) tx.objectStore(name).put(row);
+      await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); }); db.close();
+      localStorage.setItem('yomi-reader-deleted-document-ids', JSON.stringify(['previously-deleted-story']));
+    });
+    const original = await allSavedData(page);
+    const downloadEvent = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download backup', exact: true }).click();
+    const download = await downloadEvent;
+    assert.match(download.suggestedFilename(), /^jiyomi-backup-.*\.json$/);
+    const backup = JSON.parse(await readFile(await download.path(), 'utf8'));
+    assert.equal(backup.format, 'jiyomi-backup'); assert.deepEqual(backup.tables, original);
+    assert.deepEqual(backup.deletedDocumentIds, ['previously-deleted-story']);
+    const target = await destination.newPage(); target.setDefaultTimeout(15000);
+    await target.goto(new URL('/jiyomi/', base).href); await target.locator('.book-main').first().waitFor();
+    await target.getByRole('button', { name: 'Add Reading', exact: true }).first().click();
+    await target.getByLabel('Title', { exact: true }).fill('Keep destination reading');
+    await target.locator('textarea').first().fill('本です。');
+    await target.getByRole('button', { name: 'Add to Library', exact: true }).click();
+    await target.locator('.japanese-paragraph .reader-token').first().waitFor();
+    await navigate(target, 'Settings');
+    const before = await allSavedData(target);
+    const input = target.getByLabel('Backup file', { exact: true });
+    const upload = (data) => input.setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(data)) });
+    await upload({ ...backup, tables: { ...backup.tables, readingPositions: [{ ...backup.tables.readingPositions[0], progress: 2 }] } });
+    await expect(target.getByRole('alert')).toContainText('Invalid reading progress');
+    assert.deepEqual(await allSavedData(target), before);
+    await upload(backup);
+    const restore = target.getByRole('button', { name: 'Restore backup', exact: true });
+    await expect(restore).toBeDisabled();
+    assert.deepEqual(await allSavedData(target), before, 'preview must not alter storage');
+    await target.getByRole('checkbox', { name: 'Use this backup’s versions of matching items' }).check();
+    await restore.click();
+    await target.getByText('Backup restored. Your readings, progress, and study data are available on this device.', { exact: true }).waitFor();
+    const restored = await allSavedData(target);
+    for (const [name, rows] of Object.entries(original)) {
+      const key = name === 'readingPositions' ? 'documentId' : 'id';
+      for (const row of rows) assert.deepEqual(restored[name].find((item) => item[key] === row[key]), row, `${name} record restored exactly`);
+    }
+    assert.ok(restored.documents.some((row) => row.title === 'Keep destination reading'));
+    await noOverflow(target, 'backup restore');
+    await upload(backup);
+    await target.getByRole('checkbox', { name: 'Use this backup’s versions of matching items' }).check();
+    await restore.click();
+    await target.getByText('Backup restored. Your readings, progress, and study data are available on this device.', { exact: true }).waitFor();
+    assert.deepEqual(await allSavedData(target), restored, 'repeat restore is idempotent');
+    await target.reload(); await target.locator('.book-main').first().waitFor();
+    assert.deepEqual(await allSavedData(target), restored, 'relaunch must not clear restored vocabulary');
+  } finally { await source.close(); await destination.close(); }
+});
 
 test('spreadsheet CSV import previews grouped stories, preserves quoted Unicode and assistance offline', async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });

@@ -103,7 +103,7 @@ export function App() {
     return (
       <main className="boot-screen">
         <PenLine size={32} />
-        <p>Yomi Reader could not initialize local storage.</p>
+        <p>Jiyomi could not initialize local storage.</p>
         <small>{startupError}</small>
       </main>
     );
@@ -123,7 +123,7 @@ export function App() {
       <nav className="shell-nav" aria-label="Primary" hidden={screen === "reader" && !readerControlsVisible}>
         <button className="brand" onClick={() => setScreen("library")}>
           <NotebookPen size={22} />
-          <span>Yomi Reader</span>
+          <span>Jiyomi</span>
         </button>
         <div className="nav-links">
           {navigation.map((item) => {

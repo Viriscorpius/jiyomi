@@ -1,4 +1,4 @@
-# Yomi Reader
+# Jiyomi
 
 A local-first Japanese reader for PC, iPhone, Android, and iPad. Readings, dictionary edits, vocabulary, annotations, and progress live in this browser's IndexedDB. Devices do not automatically sync.
 
@@ -27,13 +27,31 @@ Run `npm run test:browser` for responsive layout, dictionary popup, offline read
 
 For the Safari-engine checks, install WebKit with `npx playwright install webkit`, set the environment variable `PWA_BROWSER_ENGINE` to `webkit`, and run `npm run test:browser` again. Browser-engine checks cover app behavior, but real iOS installation and device-specific gestures still need checking on a device.
 
-`npm run build` also regenerates the existing standalone `Yomi Reader.html` for PC use. That file is separate from the installable website and does not provide PWA caching. `npm run build:web` builds only the website in `dist`.
+`npm run build` also generates standalone `Jiyomi.html` and the compatibility alias `Yomi Reader.html` for existing PC launchers. Those files are separate from the installable website and do not provide PWA caching. `npm run build:web` builds only the website in `dist`.
+
+## Rename and supported addresses
+
+The primary address is [Jiyomi](https://viriscorpius.github.io/jiyomi/). The [original address](https://viriscorpius.github.io/yomi-reader/) remains a full, supported app. Keep your existing installation; there is no need to uninstall it.
+
+Both repositories retain the same source and automatic Pages deployment. This workspace uses `Viriscorpius/jiyomi` as its fetch origin and has push URLs for both `jiyomi` and `yomi-reader`, so `git push origin main` updates both sites. Changes made directly on GitHub or from other clones must also be synchronized to the other repository.
+
+The rename preserves the IndexedDB database `yomi-reader-v1`, its schema, local-storage keys, and the browser-resolved manifest identity `/`. The two paths share an origin, so normal tabs in the same browser profile share saved data. Separately installed iOS web apps and different browsers/devices may use separate storage. Do not remove an old installation until you have backed up and verified your library in the new one.
+
+## Back up or transfer your library
+
+1. In your existing app, open **Settings → Reading → Backup and restore → Download backup**. Keep the JSON file in Files or Downloads.
+2. To transfer to another installation or device, open the same Settings panel there and choose **Backup file**.
+3. Review the counts. Loading the file does not save anything. Download a current backup there too if you want to preserve both versions.
+4. Check **Use this backup’s versions of matching items**, then choose **Restore backup**.
+5. Verify your readings and progress before removing any old installation.
+
+The backup includes all readings, chapters, reference texts, reading positions, vocabulary, decks, reviews, dictionary edits, parsing overrides, translations, notes, pen strokes, and reading settings. Restore adds missing items and replaces matching IDs with the backup’s versions in one database transaction; unrelated items remain. Repeating a restore does not duplicate those items. Files are handled locally and are not uploaded. This is a manual transfer, not automatic sync.
 
 ## Publish using your GitHub account
 
 1. Create or choose a GitHub repository and push this project's source, including `public`, `scripts`, and `.github/workflows/deploy.yml`. Do not upload `node_modules`, `dist`, or a browser's saved data.
 2. In the repository, choose **Settings → Pages → Build and deployment → Source → GitHub Actions**.
-3. Push to your repository's default branch, or run **Actions → Deploy Yomi Reader to GitHub Pages → Run workflow** on that branch.
+3. Push to your repository's default branch, or run **Actions → Deploy Jiyomi to GitHub Pages → Run workflow** on that branch.
 4. Wait for the workflow to finish. Its deployment output and **Settings → Pages** show your website URL.
 5. Open that URL on each device and install using the instructions below.
 
@@ -48,8 +66,8 @@ References: [Vite Pages deployment](https://vite.dev/guide/static-deploy#github-
 ## Install on each device
 
 - **iPhone / iPad:** open the published URL in Safari → Share → Add to Home Screen → enable Open as Web App if offered → Add.
-- **Android:** open in Chrome → menu → Install app or Add to Home screen. An Install Yomi Reader button also appears in Settings when the browser offers installation.
-- **Windows PC:** open in Chrome or Edge and use the browser's install button/menu, or the install button in Yomi Reader's Settings when available. You can also keep using it in a normal browser tab.
+- **Android:** open in Chrome → menu → Install app or Add to Home screen. An Install Jiyomi button also appears in Settings when the browser offers installation.
+- **Windows PC:** open in Chrome or Edge and use the browser's install button/menu, or the install button in Jiyomi's Settings when available. You can also keep using it in a normal browser tab.
 
 On each device, launch the app while online and wait for the offline-ready message in Settings before disconnecting. Then test reopening it offline, opening a story, looking up a word, and saving vocabulary. Installation menu wording varies by browser/version. Verify touch selection and pen input on your actual devices; desktop emulation cannot certify every device/browser combination.
 
@@ -90,7 +108,7 @@ Import runs locally and works offline once the app is cached. Your imported read
 
 Updates download in the background when online. If another app window is open, Settings shows **Reload to update** once the new version is fully cached. Finish edits before choosing it. Closing all app windows also lets a waiting update activate. Updating the app does not clear your library.
 
-Each device, browser, and website address has its own saved data. Your existing localhost library does not automatically move to GitHub Pages. Keep the same hosted address; changing it creates a separate storage location. Clearing site data, private browsing, or browser storage eviction can remove local data. Automatic sync and full-library backup/restore are not included.
+Each device and browser profile has its own saved data. Paths on the same origin share browser storage; a different domain or localhost is a different origin. Separately installed web apps may have isolated storage. Use backup and restore to transfer your library when needed. Clearing site data, private browsing, or browser storage eviction can remove local data. Devices do not automatically sync.
 
 ## App icons
 

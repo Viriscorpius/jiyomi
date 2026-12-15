@@ -60,6 +60,10 @@ test("manifest icons exist with the declared dimensions and install scope", asyn
   assert.equal(manifest.start_url, "./");
   assert.equal(manifest.scope, "./");
   assert.equal(manifest.display, "standalone");
+  assert.equal(manifest.name, "Jiyomi");
+  assert.equal(manifest.short_name, "Jiyomi");
+  // The previous relative id resolved against the origin, not the project path.
+  assert.equal(manifest.id, "/");
   for (const icon of manifest.icons) {
     const png = await readFile(join(dist, icon.src));
     assert.equal(png.subarray(1, 4).toString(), "PNG");
@@ -67,7 +71,7 @@ test("manifest icons exist with the declared dimensions and install scope", asyn
   }
 });
 
-for (const path of ["/", "/yomi-reader/"]) {
+for (const path of ["/", "/yomi-reader/", "/jiyomi/"]) {
   test(`offline app and all built assets work at ${path}`, async () => {
     const scope = `https://example.github.io${path}`;
     const h = harness(scope);
