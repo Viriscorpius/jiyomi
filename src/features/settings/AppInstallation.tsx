@@ -8,12 +8,7 @@ export function AppInstallation() {
   return (
     <section className="app-installation" aria-labelledby="installation-title">
       <h2 id="installation-title">Use Jiyomi anywhere</h2>
-      <details>
-        <summary>Previously Yomi Reader</summary>
-        <p>Jiyomi is the new name for Yomi Reader. Your existing installation and saved data continue to work here.</p>
-        <p>New address: <a href="https://viriscorpius.github.io/jiyomi/" target="_blank" rel="noreferrer">Open Jiyomi</a>. The <a href="https://viriscorpius.github.io/yomi-reader/" target="_blank" rel="noreferrer">original address</a> remains supported.</p>
-        <p>You can keep your current installation. Before adding a new Home Screen installation or switching devices, download a backup below. If the new installation has a separate library, restore that backup there and verify your readings and progress before removing the old installation.</p>
-      </details>
+      <p>App address: <a href="https://viriscorpius.github.io/jiyomi/" target="_blank" rel="noreferrer">Open Jiyomi</a>.</p>
       <p role="status">
         {state.status === "ready" ? "Ready for offline reading on this device." :
           state.status === "preparing" ? "Preparing offline reading. Keep the app open until it is ready." :

@@ -29,13 +29,13 @@ For the Safari-engine checks, install WebKit with `npx playwright install webkit
 
 `npm run build` also generates standalone `Jiyomi.html` and the compatibility alias `Yomi Reader.html` for existing PC launchers. Those files are separate from the installable website and do not provide PWA caching. `npm run build:web` builds only the website in `dist`.
 
-## Rename and supported addresses
+## App address
 
-The primary address is [Jiyomi](https://viriscorpius.github.io/jiyomi/). The [original address](https://viriscorpius.github.io/yomi-reader/) remains a full, supported app. Keep your existing installation; there is no need to uninstall it.
+Use [Jiyomi](https://viriscorpius.github.io/jiyomi/). The former Yomi Reader Pages site is retired. Remove its old Home Screen icon and install Jiyomi using the address above.
 
-Both repositories retain the same source and automatic Pages deployment. This workspace uses `Viriscorpius/jiyomi` as its fetch origin and has push URLs for both `jiyomi` and `yomi-reader`, so `git push origin main` updates both sites. Changes made directly on GitHub or from other clones must also be synchronized to the other repository.
+This workspace fetches and pushes only `Viriscorpius/jiyomi`; pushes to its default branch deploy Jiyomi automatically. Pages and the deployment workflow are disabled in the former `yomi-reader` repository, which retains its source history.
 
-The rename preserves the IndexedDB database `yomi-reader-v1`, its schema, local-storage keys, and the browser-resolved manifest identity `/`. The two paths share an origin, so normal tabs in the same browser profile share saved data. Separately installed iOS web apps and different browsers/devices may use separate storage. Do not remove an old installation until you have backed up and verified your library in the new one.
+Jiyomi retains the IndexedDB database `yomi-reader-v1`, its schema, local-storage keys, and manifest identity `/`. These internal identifiers do not require the old site to remain published. Normal tabs on the same origin share browser storage, so existing readings may still appear. Separately installed iOS web apps and different browsers/devices may use separate storage. Backup and restore remain available if you want to transfer data.
 
 ## Back up or transfer your library
 
