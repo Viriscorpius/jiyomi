@@ -2,7 +2,8 @@ import { ArrowLeft, Plus, Save } from "lucide-react";
 import { FormEvent, useEffect, useState } from "react";
 import { db, uid } from "../../db/database";
 import { sampleChapter, sampleDocument, sampleParagraphs } from "../../db/sampleData";
-import { formatReadingText, plainTextImporter, splitReadingText } from "../../services/importers/plainTextImporter";
+import { formatReadingText, plainTextImporter } from "../../services/importers/plainTextImporter";
+import { alignParallelText } from "../../services/importers/parallelText";
 import { Chapter, Paragraph, ReadingDocument } from "../../types/domain";
 
 interface AssistanceDraft {
@@ -25,6 +26,9 @@ export function AddReading({
   const [source, setSource] = useState("");
   const [chapter, setChapter] = useState("");
   const [text, setText] = useState("");
+  const [translation, setTranslation] = useState("");
+  const [romaji, setRomaji] = useState("");
+  const [bulkChanged, setBulkChanged] = useState(false);
   const [existingDocument, setExistingDocument] = useState<ReadingDocument | undefined>();
   const [existingChapter, setExistingChapter] = useState<Chapter | undefined>();
   const [existingParagraphs, setExistingParagraphs] = useState<Paragraph[]>([]);
@@ -66,6 +70,8 @@ export function AddReading({
       setSource(activeDocument.source ?? "");
       setChapter(activeChapter?.title ?? "");
       setText(fallbackParagraphs.map((paragraph) => paragraph.text).join("\n\n"));
+      setTranslation(fallbackParagraphs.map((paragraph) => paragraph.referenceTranslation ?? "").join("\n\n"));
+      setRomaji(fallbackParagraphs.map((paragraph) => paragraph.referenceRomaji ?? "").join("\n\n"));
       setAssistanceDrafts(
         fallbackParagraphs.map((paragraph) => ({
           translation: paragraph.referenceTranslation ?? "",
@@ -80,29 +86,34 @@ export function AddReading({
     };
   }, [documentId]);
 
-  const paragraphsFromText = () =>
-    splitReadingText(text);
+  const alignment = isEditing && !bulkChanged
+    ? { paragraphs: existingParagraphs.map((paragraph) => ({ text: paragraph.text, translation: paragraph.referenceTranslation ?? "", romaji: paragraph.referenceRomaji ?? "" })), errors: [] }
+    : alignParallelText(text, translation, romaji);
+  const paragraphsFromText = () => alignment.paragraphs.map((paragraph) => paragraph.text);
+  const assistanceAt = (index: number) => assistanceDrafts[index] ?? alignment.paragraphs[index];
 
   const updateText = (value: string) => {
     setText(value);
-    const paragraphCount = splitReadingText(value).length;
-    setAssistanceDrafts((drafts) =>
-      Array.from({ length: paragraphCount }, (_, index) => drafts[index] ?? { translation: "", romaji: "" }),
-    );
+    setBulkChanged(true);
+    setAssistanceDrafts([]);
   };
 
   const cleanTextFormatting = () => {
-    updateText(formatReadingText(text));
+    updateText(translation.trim() || romaji.trim() ? paragraphsFromText().join("\n\n") : formatReadingText(text));
   };
 
   const updateAssistanceDraft = (index: number, patch: Partial<AssistanceDraft>) => {
     setAssistanceDrafts((drafts) =>
-      drafts.map((draft, draftIndex) => (draftIndex === index ? { ...draft, ...patch } : draft)),
+      alignment.paragraphs.map((paragraph, draftIndex) => {
+        const draft = drafts[draftIndex] ?? paragraph;
+        return draftIndex === index ? { ...draft, ...patch } : draft;
+      }),
     );
   };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (alignment.errors.length || !alignment.paragraphs.length) return;
 
     if (isEditing && documentId) {
       const now = new Date().toISOString();
@@ -110,7 +121,7 @@ export function AddReading({
       const nextParagraphTexts = paragraphsFromText();
       const nextParagraphs = nextParagraphTexts.map<Paragraph>((paragraphText, index) => {
         const existing = existingParagraphs[index];
-        const assistance = assistanceDrafts[index];
+        const assistance = assistanceAt(index);
         return {
           id: existing?.id ?? uid("paragraph"),
           documentId,
@@ -156,6 +167,15 @@ export function AddReading({
     }
 
     const result = plainTextImporter.import({ title, author, source, chapter, text });
+    result.paragraphs = alignment.paragraphs.map((paragraph, index) => ({
+      id: uid("paragraph"),
+      documentId: result.document.id,
+      chapterId: result.chapter.id,
+      order: index + 1,
+      text: paragraph.text,
+      referenceTranslation: assistanceAt(index)?.translation.trim() || undefined,
+      referenceRomaji: assistanceAt(index)?.romaji.trim() || undefined,
+    }));
     await db.transaction("rw", db.documents, db.chapters, db.paragraphs, db.decks, async () => {
       await db.documents.put(result.document);
       await db.chapters.put(result.chapter);
@@ -178,7 +198,7 @@ export function AddReading({
       </button>
       <form className="reading-form" onSubmit={submit}>
         <p className="eyebrow">{isEditing ? "Edit Reading" : "Add Reading"}</p>
-        <h1>{isEditing ? "Revise this reading" : "Paste Japanese text"}</h1>
+        <h1>{isEditing ? "Revise this reading" : "Paste a complete reading"}</h1>
         <div className="form-grid">
           <label>
             Title
@@ -204,23 +224,36 @@ export function AddReading({
               Clean format
             </button>
           </span>
-          <textarea value={text} onChange={(event) => updateText(event.target.value)} required />
+          <textarea aria-label="Japanese text" value={text} onChange={(event) => updateText(event.target.value)} required />
           <span className="field-hint">Blank lines make paragraph breaks. Clean format removes pasted line wraps and groups long Japanese text into readable paragraphs.</span>
         </label>
-        {isEditing && (
+        <label>
+          English text (optional)
+          <textarea aria-label="English text (optional)" className="bulk-reference-textarea" value={translation} onChange={(event) => { setTranslation(event.target.value); setBulkChanged(true); setAssistanceDrafts([]); }} />
+        </label>
+        <label>
+          Romaji text (optional)
+          <textarea aria-label="Romaji text (optional)" className="bulk-reference-textarea" value={romaji} onChange={(event) => { setRomaji(event.target.value); setBulkChanged(true); setAssistanceDrafts([]); }} />
+        </label>
+        <p className="field-hint">Paste each complete version above. Matching blank-line paragraph breaks are paired in order. Continuous English and Romaji can be split to follow the Japanese when sentence counts match. Check the preview before saving; sentence alignment may need adjustments. Changing bulk text rebuilds the preview and replaces paragraph corrections.</p>
+        {alignment.errors.map((error) => <p className="alignment-error" role="alert" key={error}>{error}</p>)}
+        {!alignment.errors.length && alignment.paragraphs.length > 0 && (
           <section className="assistance-editor" aria-label="Reference assistance">
             <div>
               <p className="eyebrow">Reference Assistance</p>
-              <h2>English and romaji by paragraph</h2>
+              <h2>Preview: {alignment.paragraphs.length} paragraphs</h2>
             </div>
+            <details>
+              <summary>Review and correct paragraphs</summary>
             {paragraphsFromText().map((paragraphText, index) => (
               <div className="assistance-block" key={`${index}-${paragraphText.slice(0, 12)}`}>
-                <p className="assistance-source">{paragraphText}</p>
+                <p className="assistance-source">{index + 1}. {paragraphText}</p>
                 <label>
                   English translation
                   <textarea
                     className="assistance-textarea"
-                    value={assistanceDrafts[index]?.translation ?? ""}
+                    aria-label="English translation"
+                    value={assistanceAt(index)?.translation ?? ""}
                     onChange={(event) => updateAssistanceDraft(index, { translation: event.target.value })}
                   />
                 </label>
@@ -228,15 +261,17 @@ export function AddReading({
                   Romaji
                   <textarea
                     className="assistance-textarea"
-                    value={assistanceDrafts[index]?.romaji ?? ""}
+                    aria-label="Romaji"
+                    value={assistanceAt(index)?.romaji ?? ""}
                     onChange={(event) => updateAssistanceDraft(index, { romaji: event.target.value })}
                   />
                 </label>
               </div>
             ))}
+            </details>
           </section>
         )}
-        <button className="primary-action" type="submit">
+        <button className="primary-action" type="submit" disabled={Boolean(alignment.errors.length) || !alignment.paragraphs.length}>
           {isEditing ? <Save size={18} /> : <Plus size={18} />}
           {isEditing ? "Save Changes" : "Add to Library"}
         </button>

@@ -519,6 +519,24 @@ textarea {
   min-height: 92px;
 }
 
+.bulk-reference-textarea {
+  min-height: 150px;
+}
+
+.alignment-error {
+  color: var(--ink);
+  border-left: 3px solid var(--accent);
+  padding: 10px 14px;
+  margin: 0;
+  line-height: 1.5;
+}
+
+.assistance-editor summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 700;
+}
+
 .reader-shell {
   min-height: 100vh;
   position: relative;

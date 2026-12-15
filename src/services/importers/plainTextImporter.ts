@@ -64,7 +64,7 @@ function normalizeReadingText(text: string) {
     .replace(/([、，])\n\s*\n+(?=\S)/g, "$1\n");
 }
 
-function joinWrappedLines(block: string) {
+export function joinWrappedLines(block: string) {
   return block
     .split("\n")
     .map((line) => line.trim())

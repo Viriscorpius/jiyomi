@@ -244,6 +244,60 @@ test("desktop assistance buttons still toggle translation and romaji", async () 
   } finally { await context.close(); }
 });
 
+for (const width of [320, 390]) {
+test(`bulk parallel text on ${width}px touch PWA aligns, validates and persists offline`, async () => {
+  const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    const page = await context.newPage(); page.setDefaultTimeout(15000);
+    await page.goto(base);
+    await page.getByRole('navigation').getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByText('Ready for offline reading on this device.', { exact: true }).waitFor();
+    await context.setOffline(true);
+    await page.reload();
+    await page.getByRole('navigation').getByRole('button', { name: 'Library', exact: true }).click();
+    await page.getByRole("button", { name: "Add Reading", exact: true }).first().click();
+    await page.getByLabel("Title", { exact: true }).fill("Bulk parallel reading");
+    const japanese = page.getByRole('textbox', { name: 'Japanese text', exact: true });
+    const english = page.getByLabel('English text (optional)', { exact: true });
+    const romaji = page.getByLabel('Romaji text (optional)', { exact: true });
+    const sentence = '今日は日本の学校で友達と一緒に新しい本を読んでから、日本語で楽しく話しました。';
+    await japanese.fill(sentence.repeat(8));
+    await english.fill(Array.from({ length: 8 }, (_, i) => `English sentence ${i + 1}.`).join(' '));
+    await romaji.fill(Array.from({ length: 8 }, (_, i) => `Romaji sentence ${i + 1}.`).join(' '));
+    await page.getByText('Review and correct paragraphs', { exact: true }).click();
+    const preview = page.locator('.assistance-block');
+    assert.ok(await preview.count() > 1, 'continuous Japanese is grouped automatically');
+    await expect(preview.first().locator('textarea').first()).toHaveValue(/English sentence 1/);
+    const values = await preview.locator('textarea').evaluateAll((fields) => fields.filter((_, i) => i % 2 === 0).map((field) => field.value).join(' '));
+    assert.equal(values, Array.from({ length: 8 }, (_, i) => `English sentence ${i + 1}.`).join(' '));
+    await english.fill('Only one sentence.');
+    await expect(page.getByRole('alert')).toContainText('English has');
+    await expect(page.getByRole('button', { name: 'Add to Library', exact: true })).toBeDisabled();
+    // Explicit long paragraphs must stay intact and match by paragraph, even
+    // when the translations contain different numbers of sentences.
+    await japanese.fill(`${sentence.repeat(8)}\n\n猫がいます。`);
+    await english.fill('A long translated paragraph. Another sentence.\n\nThere is a cat.');
+    await romaji.fill('Nagai bunshou.\n\nNeko ga imasu.');
+    await page.getByText('Review and correct paragraphs', { exact: true }).click();
+    await expect(preview).toHaveCount(2);
+    await preview.first().getByLabel('English translation', { exact: true }).fill('Corrected translation.');
+    await noOverflow(page, 'bulk parallel input');
+    await page.getByRole('button', { name: 'Add to Library', exact: true }).click();
+    await page.locator('.japanese-paragraph').first().waitFor();
+    await navigate(page, 'Library');
+    await page.reload();
+    const book = page.locator('.book-tile').filter({ hasText: 'Bulk parallel reading' });
+    await book.getByRole('button', { name: 'Edit', exact: true }).click();
+    await expect(english).toHaveValue('Corrected translation.\n\nThere is a cat.');
+    await expect(romaji).toHaveValue('Nagai bunshou.\n\nNeko ga imasu.');
+    await expect(preview).toHaveCount(2);
+    await expect(japanese).toHaveValue(`${sentence.repeat(8)}\n\n猫がいます。`);
+    await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
+    await page.locator('.japanese-paragraph').first().waitFor();
+  } finally { await context.close(); }
+});
+}
+
 test("offline reload preserves a new reading and supports dictionary and vocabulary", async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   try {

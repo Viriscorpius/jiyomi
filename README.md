@@ -61,6 +61,12 @@ The reader opens with the top toolbar, navigation, page arrows, and progress con
 
 A brief first-use hint explains how to reveal controls. On a keyboard, **Escape** toggles the controls (or dismisses an open lookup/tool first), and **Tab** reveals them for navigation. Screen readers can activate **Show reading controls**. Library and Settings keep their normal navigation.
 
+## Paste complete parallel texts
+
+In **Library → Add Reading** (or **Edit**), paste the full Japanese, English, and Romaji versions into their three fields. English and Romaji are optional. Matching paragraphs separated by blank lines pair in order, and intentional Japanese paragraph breaks are preserved when references are supplied. Without paragraph breaks, the app groups long Japanese text and distributes continuous English and Romaji by matching sentence counts. This is a formatting aid: review the pairings, especially around abbreviations, dialogue, or translations that merge sentences.
+
+Open **Review and correct paragraphs** to check and adjust the references before saving. If paragraph or sentence counts cannot be aligned, saving is disabled with an explanation; add matching blank-line breaks in the supplied versions. Changes to the bulk fields rebuild the preview and replace its paragraph corrections. Everything runs locally.
+
 ## Import readings from a spreadsheet
 
 In **Library → Import spreadsheet**, choose an `.xlsx`, `.csv`, or `.tsv` file. Select a worksheet for an Excel workbook, check the column selections, review the preview, and click **Import readings**. **Download CSV template** supplies sample headings and rows you can open in Excel, Numbers, or Google Sheets. For Google Sheets, download the sheet as Excel or CSV first. Save older `.xls` files as `.xlsx` before importing.
