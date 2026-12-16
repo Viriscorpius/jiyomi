@@ -73,6 +73,18 @@ On each device, launch the app while online and wait for the offline-ready messa
 
 On touch screens, the paragraph assistance buttons are visually hidden. Swipe a Japanese paragraph right to cycle through **romaji → English → closed**. Each right swipe advances one step, and only one version is shown at a time. Left swipes have no reading action. Vertical movement scrolls normally, word taps open dictionary lookup, and assistance swipes are disabled in pen mode. Desktop users retain the paragraph buttons. The hidden actions remain available to screen readers and appear when focused using a keyboard.
 
+## Library views and organisation
+
+Run `node --test scripts/library-model.test.mjs` for Library data rules; the browser suite also checks search, every sort and view, combined filters, collections, backup restoration, series editing, modal focus and dismissal, dark mode, and offline preference persistence.
+
+The Library has a live search for titles, authors, sources, series, and collection names. A single tap on a reading opens the existing reader. Use the sliders icon for filters and the arrows icon for **Sort and View**; both open bottom sheets without leaving the Library. Escape, the scrim, the close button, or a downward swipe on the sheet header dismisses them.
+
+Choose **List**, **Grid**, or **Collections**. Sort by Recent (latest saved reading activity or document update), Title, Author / Source, Date Added (newest first), or Reading Progress (highest first). Progress dots reflect saved reading positions; a reading without a saved position starts at 0%. Filters combine selected types, reading states, and collections. Choices within each section are alternatives; different sections narrow the results. Unsupported favourites and categories are not shown.
+
+In Collections view, choose **New collection**, name it, and select readings. The pencil edits its name and membership. Deleting a collection keeps its readings. Search also finds readings by the names of collections containing them. Add a **Series (optional)** in Add Reading or Edit, then enable **Group By Series** to group assigned readings; unassigned readings remain visible.
+
+View, sorting, series grouping, filters, and collections are saved in the existing `settings` record. Series is an optional field on existing document records. No database version change, new database, or destructive migration is needed. Backup and restore include this metadata and remain compatible with older backups. Library appearance supports dark mode while retaining the reader's independent paper settings.
+
 ## Distraction-free reading
 
 The reader shows the complete article in a continuous vertical scroll, including every saved paragraph. Text is not divided into hidden pages. The top toolbar, navigation, and progress display start hidden. Tap or click blank space in a margin or between paragraphs to show them; tap blank space again or resume scrolling to hide them. Controls appear as overlays without shifting the text, and desktop reading is centered without reserving a sidebar. Word taps and paragraph swipes keep their existing actions. Scrolling a lookup menu or using pen/note tools keeps those tools available.

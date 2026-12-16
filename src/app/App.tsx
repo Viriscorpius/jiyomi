@@ -119,7 +119,7 @@ export function App() {
   }
 
   return (
-    <div className={`app theme-${visualTheme}${screen === "reader" ? ` reading-mode reading-controls-${readerControlsVisible ? "visible" : "hidden"}` : ""}`}>
+    <div className={`app theme-${visualTheme}${screen === "library" ? " library-mode" : ""}${screen === "reader" ? ` reading-mode reading-controls-${readerControlsVisible ? "visible" : "hidden"}` : ""}`}>
       <nav className="shell-nav" aria-label="Primary" hidden={screen === "reader" && !readerControlsVisible}>
         <button className="brand" onClick={() => setScreen("library")}>
           <NotebookPen size={22} />
@@ -163,10 +163,9 @@ export function App() {
           {screen === "library" && (
             <LibraryView
               activeDocumentId={activeDocumentId}
-              onSelect={(id) => {
-                setActiveDocumentId(id);
-                setContextJump(undefined);
-              }}
+              settings={settings}
+              settingsReady={Boolean(storedSettings)}
+              onChange={invalidate}
               onOpen={(id) => openReader(id)}
               onAdd={() => setScreen("add")}
               onImport={() => setScreen("import")}

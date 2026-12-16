@@ -35,7 +35,7 @@ jobs:
         env:
           VITE_BASE_PATH: ${{ steps.pages.outputs.base_path }}/
       - name: Check offline build
-        run: node --test scripts/pwa.test.mjs
+        run: node --test scripts/pwa.test.mjs scripts/library-model.test.mjs
       - name: Check deployment handling
         run: node --test scripts/deploy-pages.test.cjs
       - name: Upload website

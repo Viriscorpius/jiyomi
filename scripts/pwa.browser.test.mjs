@@ -104,6 +104,15 @@ for (const [name, width, height, touch] of [
       await page.goto(base);
       await page.locator(".book-main").first().waitFor();
       await noOverflow(page, `${name} library`);
+      await page.locator('main.screen').evaluate(async (element) => { await Promise.all(element.getAnimations().map((animation) => animation.finished)); });
+      await page.screenshot({ path: `test-results/${engineName}-${name}-library.png` });
+      await page.getByRole('button', { name: 'Sort and View', exact: true }).click();
+      await expect(page.getByRole('dialog', { name: 'Sort and View', exact: true })).toBeVisible();
+      await page.getByRole('dialog').evaluate(async (element) => { await Promise.all(element.getAnimations().map((animation) => animation.finished)); });
+      await noOverflow(page, `${name} library sheet`);
+      await page.screenshot({ path: `test-results/${engineName}-${name}-library-sheet.png` });
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
       await navigate(page, 'Reader');
       const word = page.locator(".japanese-paragraph .reader-token").first();
       await word.waitFor();
@@ -439,6 +448,212 @@ async function allSavedData(page) {
     db.close(); return tables;
   });
 }
+
+async function seedLibrary(page) {
+  await page.goto(base); await page.locator('.book-main').first().waitFor();
+  await page.evaluate(async () => {
+    const db = await new Promise((resolve) => { const r = indexedDB.open('yomi-reader-v1'); r.onsuccess = () => resolve(r.result); });
+    const rows = [
+      ['alpha', 'Alpha', 'Zoe', '', 'book', 'Journey', 1],
+      ['beta', 'Beta', 'Aria', '', 'book', 'Journey', 2],
+      ['gamma', 'Gamma', '', 'Science journal', 'article', '', 3],
+      ['delta', 'Delta', 'Dana', '', 'essay', '   ', 4],
+      ['epsilon', 'Epsilon', '', 'User notes', 'pasted', '', 5],
+    ];
+    const tx = db.transaction(['documents', 'chapters', 'paragraphs', 'readingPositions'], 'readwrite');
+    for (const name of ['documents', 'chapters', 'paragraphs', 'readingPositions']) tx.objectStore(name).clear();
+    for (const [id, title, author, source, type, series, month] of rows) {
+      const day = `2026-0${month}-01T00:00:00Z`;
+      tx.objectStore('documents').put({ id, title, author, source, type, series, createdAt: day, updatedAt: day });
+      tx.objectStore('chapters').put({ id: id + '-chapter', documentId: id, title: 'Reading', order: 1 });
+      tx.objectStore('paragraphs').put({ id: id + '-paragraph', documentId: id, chapterId: id + '-chapter', order: 1, text: '日本の学校で本を読みます。', referenceTranslation: 'Read at school.', referenceRomaji: 'Nihon no gakkou de hon o yomimasu.' });
+    }
+    for (const [id, progress, updatedAt] of [['alpha', .4, '2026-06-01'], ['beta', 1, '2026-03-01'], ['delta', .7, '2026-04-05']]) tx.objectStore('readingPositions').put({ documentId: id, paragraphId: id + '-paragraph', progress, updatedAt: updatedAt + 'T00:00:00Z' });
+    await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); }); db.close();
+    localStorage.setItem('yomi-reader-deleted-document-ids', JSON.stringify(['kumamoto-article', 'morning-station-story']));
+  });
+  await page.reload(); await expect(page.locator('.book-main')).toHaveCount(5);
+}
+
+for (const [device, width, touch] of [['phone', 390, true], ['desktop', 1440, false]]) {
+test(`${device}: Library search, all sorts, views, series, combined filters and offline preference persistence`, async () => {
+  const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: touch, isMobile: touch });
+  try {
+    const page = await context.newPage(); page.setDefaultTimeout(15000); await seedLibrary(page);
+    const original = await allSavedData(page);
+    const titles = () => page.locator('.book-meta h2').allTextContents();
+    const alpha = page.locator('.book-tile').filter({ hasText: 'Alpha' });
+    await expect(alpha.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '40');
+    await expect(alpha.locator('.progress-dots .complete')).toHaveCount(4);
+    await expect(page.locator('.book-tile').filter({ hasText: 'Gamma' }).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0');
+    const search = page.getByRole('searchbox', { name: 'Search Library' });
+    for (const [query, result] of [['ａｌｐｈａ', ['Alpha']], ['SCIENCE', ['Gamma']], ['aria', ['Beta']], ['journey', ['Alpha', 'Beta']], ['no match', []]]) {
+      await search.fill(query); await expect.poll(titles).toEqual(result);
+    }
+    await page.getByRole('button', { name: 'Clear search', exact: true }).click();
+    await page.getByRole('button', { name: 'Sort and View', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    for (const [name, expected] of [
+      ['Title', ['Alpha', 'Beta', 'Delta', 'Epsilon', 'Gamma']],
+      ['Author / Source', ['Beta', 'Delta', 'Gamma', 'Epsilon', 'Alpha']],
+      ['Date Added', ['Epsilon', 'Delta', 'Gamma', 'Beta', 'Alpha']],
+      ['Reading Progress', ['Beta', 'Delta', 'Alpha', 'Epsilon', 'Gamma']],
+      ['Recent', ['Alpha', 'Epsilon', 'Delta', 'Beta', 'Gamma']],
+    ]) { await dialog.getByRole('radio', { name, exact: true }).check(); await expect.poll(titles).toEqual(expected); }
+    await dialog.getByRole('radio', { name: 'Grid', exact: true }).check();
+    await expect(page.locator('.library-grid')).toHaveCount(1);
+    await page.keyboard.press('Escape'); await expect(dialog).toHaveCount(0);
+    await noOverflow(page, `${device} library grid`);
+    await page.screenshot({ path: `test-results/${engineName}-${device}-library-grid.png` });
+    await page.getByRole('button', { name: 'Sort and View', exact: true }).click();
+    await dialog.getByRole('radio', { name: 'Collections', exact: true }).check();
+    await expect(page.locator('.library-new-collection')).toBeAttached();
+    await dialog.getByRole('radio', { name: 'List', exact: true }).check();
+    await dialog.getByRole('switch', { name: 'Group By Series', exact: true }).check();
+    await expect(page.locator('.library-series-title')).toHaveText(['Journey2', 'Other readings3']);
+    await page.keyboard.press('Escape'); await expect(dialog).toHaveCount(0);
+    await page.getByRole('button', { name: 'Filter Library', exact: true }).click();
+    await dialog.getByRole('checkbox', { name: 'Books', exact: true }).check();
+    await dialog.getByRole('checkbox', { name: 'In Progress', exact: true }).check();
+    await expect.poll(titles).toEqual(['Alpha']);
+    await dialog.getByRole('checkbox', { name: 'Completed', exact: true }).check();
+    await expect.poll(titles).toEqual(['Alpha', 'Beta']);
+    await page.keyboard.press('Escape'); await expect(dialog).toHaveCount(0);
+    await expect(page.locator('.filter-dot')).toHaveCount(1);
+    await expect.poll(async () => (await allSavedData(page)).settings[0].library?.filters.status.length).toBe(2);
+    await navigate(page, 'Settings'); await page.getByText('Ready for offline reading on this device.', { exact: true }).waitFor();
+    await context.setOffline(true); await page.reload();
+    await expect.poll(titles).toEqual(['Alpha', 'Beta']);
+    await page.getByRole('button', { name: /Filter Library/ }).click();
+    await dialog.getByRole('button', { name: 'All Items', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Close sheet', exact: true }).click(); await expect(dialog).toHaveCount(0);
+    await expect(page.locator('.book-main')).toHaveCount(5);
+    await page.locator('.book-main').filter({ hasText: 'Gamma' }).click();
+    await expect(page.locator('.reader-title')).toHaveText('Gamma');
+    await expect(page.locator('.japanese-paragraph')).toHaveText('日本の学校で本を読みます。');
+    const after = await allSavedData(page);
+    for (const name of Object.keys(original).filter((name) => name !== 'settings')) assert.deepEqual(after[name], original[name], `${name} unchanged by library controls`);
+  } finally { await context.close(); }
+});
+}
+
+test('collections can be created, searched, edited, filtered, backed up and deleted without deleting readings', async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    const page = await context.newPage(); page.setDefaultTimeout(15000); await seedLibrary(page);
+    await page.getByRole('button', { name: 'Sort and View', exact: true }).click();
+    await page.getByRole('radio', { name: 'Collections', exact: true }).check();
+    await page.keyboard.press('Escape'); await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.getByRole('button', { name: 'New collection', exact: true }).click();
+    await page.getByLabel('Collection name', { exact: true }).fill('Weekend');
+    await page.getByRole('dialog').evaluate(async (element) => { await Promise.all(element.getAnimations().map((animation) => animation.finished)); });
+    await page.getByRole('checkbox', { name: 'Alpha', exact: true }).check();
+    await page.getByRole('checkbox', { name: 'Gamma', exact: true }).check();
+    await page.getByRole('button', { name: 'Save collection', exact: true }).click();
+    await expect(page.locator('.collection-open')).toContainText('2 items');
+    await expect.poll(async () => (await allSavedData(page)).settings[0].library?.collections.length).toBe(1);
+    await page.reload(); await expect(page.locator('.collection-open')).toContainText('Weekend');
+    await page.locator('.collection-open').click();
+    await expect(page.locator('.book-meta h2')).toHaveText(['Alpha', 'Gamma']);
+    await page.getByRole('button', { name: 'Edit collection Weekend', exact: true }).click();
+    await page.getByLabel('Collection name', { exact: true }).fill('Weekend reads');
+    await page.getByRole('checkbox', { name: 'Gamma', exact: true }).uncheck();
+    await page.getByRole('checkbox', { name: 'Beta', exact: true }).check();
+    await page.getByRole('button', { name: 'Save collection', exact: true }).click();
+    await expect(page.locator('.book-meta h2')).toHaveText(['Alpha', 'Beta']);
+    await page.getByRole('button', { name: 'Sort and View', exact: true }).click();
+    await page.getByRole('radio', { name: 'List', exact: true }).check();
+    await page.keyboard.press('Escape'); await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.getByRole('searchbox', { name: 'Search Library' }).fill('weekend');
+    await expect(page.locator('.book-meta h2')).toHaveText(['Alpha', 'Beta']);
+    await page.getByRole('button', { name: 'Clear search', exact: true }).click();
+    await page.getByRole('button', { name: 'Filter Library', exact: true }).click();
+    await page.getByRole('checkbox', { name: 'Weekend reads', exact: true }).check();
+    await expect(page.locator('.book-meta h2')).toHaveText(['Alpha', 'Beta']);
+    await page.keyboard.press('Escape'); await expect(page.getByRole('dialog')).toHaveCount(0);
+    await navigate(page, 'Settings');
+    const downloadEvent = page.waitForEvent('download'); await page.getByRole('button', { name: 'Download backup', exact: true }).click();
+    const download = await downloadEvent; const backup = JSON.parse(await readFile(await download.path(), 'utf8'));
+    assert.equal(backup.tables.settings[0].library.collections[0].name, 'Weekend reads');
+    assert.equal(backup.tables.documents.find((document) => document.id === 'alpha').series, 'Journey');
+    await navigate(page, 'Library');
+    await page.getByRole('button', { name: 'Sort and View', exact: true }).click();
+    await page.getByRole('radio', { name: 'Collections', exact: true }).check();
+    await page.keyboard.press('Escape'); await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Edit collection Weekend reads', exact: true }).click();
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.getByRole('button', { name: 'Delete collection', exact: true }).click();
+    await expect(page.locator('.collection-open')).toHaveCount(0);
+    await expect.poll(async () => (await allSavedData(page)).settings[0].library.collections.length).toBe(0);
+    assert.equal((await allSavedData(page)).documents.length, 5);
+    await noOverflow(page, 'collections');
+    await navigate(page, 'Settings');
+    await page.getByLabel('Backup file', { exact: true }).setInputFiles({ name: 'library-backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup)) });
+    await page.getByRole('checkbox', { name: 'Use this backup’s versions of matching items' }).check();
+    await page.getByRole('button', { name: 'Restore backup', exact: true }).click();
+    await page.getByText('Backup restored. Your readings, progress, and study data are available on this device.', { exact: true }).waitFor();
+    await navigate(page, 'Library');
+    await expect(page.locator('.book-meta h2')).toHaveText(['Alpha', 'Beta']);
+    assert.equal((await allSavedData(page)).settings[0].library.collections[0].name, 'Weekend reads');
+  } finally { await context.close(); }
+});
+
+test('series metadata can be assigned through Edit while keeping reading text, type and saved progress', async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage(); page.setDefaultTimeout(15000); await seedLibrary(page);
+    const before = await allSavedData(page);
+    await page.locator('.book-tile').filter({ hasText: 'Alpha' }).getByRole('button', { name: 'Edit', exact: true }).click();
+    await expect(page.getByLabel('Series (optional)', { exact: true })).toHaveValue('Journey');
+    await page.getByLabel('Series (optional)', { exact: true }).fill('Travel');
+    await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
+    await page.locator('.japanese-paragraph').first().waitFor();
+    await navigate(page, 'Library');
+    await page.getByRole('button', { name: 'Sort and View', exact: true }).click();
+    await page.getByRole('switch', { name: 'Group By Series', exact: true }).check();
+    await expect(page.locator('.library-series-title')).toHaveText(['Travel1', 'Journey1', 'Other readings3']);
+    const after = await allSavedData(page);
+    assert.equal(after.documents.find((document) => document.id === 'alpha').series, 'Travel');
+    assert.equal(after.documents.find((document) => document.id === 'alpha').type, 'book');
+    assert.deepEqual(after.readingPositions, before.readingPositions);
+    assert.deepEqual(after.paragraphs, before.paragraphs);
+  } finally { await context.close(); }
+});
+
+test('Library sheets trap focus, respect safe areas, dismiss with Escape, scrim and swipe, and support dark mode', async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    const page = await context.newPage(); page.setDefaultTimeout(15000); await seedLibrary(page);
+    const trigger = page.getByRole('button', { name: 'Sort and View', exact: true });
+    await trigger.click(); const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    assert.ok(await dialog.evaluate((element) => element.matches(':modal')));
+    await dialog.evaluate(async (element) => { await Promise.all(element.getAnimations().map((animation) => animation.finished)); });
+    const box = await dialog.boundingBox(); assert.ok(box.height >= 844 * .5 && box.height <= 844 * .66 && Math.abs(box.y + box.height - 844) < 2);
+    for (let i = 0; i < 15; i++) { await page.keyboard.press('Tab'); assert.ok(await dialog.evaluate((element) => element.contains(document.activeElement))); }
+    await page.keyboard.press('Escape'); await expect(dialog).toHaveCount(0); await expect(trigger).toBeFocused();
+    await trigger.click(); await page.mouse.click(10, 20); await expect(dialog).toHaveCount(0);
+    await trigger.click();
+    await page.locator('.library-sheet-header').evaluate((header) => {
+      const box = header.getBoundingClientRect();
+      for (const [type, y] of [['touchstart', box.y + 10], ['touchend', box.y + 140]]) {
+        const event = new Event(type, { bubbles: true });
+        Object.defineProperties(event, { touches: { value: [{ clientX: 100, clientY: y }] }, changedTouches: { value: [{ clientX: 100, clientY: y }] } }); header.dispatchEvent(event);
+      }
+    });
+    await expect(dialog).toHaveCount(0);
+    assert.equal(await page.evaluate(() => document.body.style.overflow), '');
+    await page.evaluate(async () => {
+      const db = await new Promise((resolve) => { const r = indexedDB.open('yomi-reader-v1'); r.onsuccess = () => resolve(r.result); });
+      const current = await new Promise((resolve) => { const r = db.transaction('settings').objectStore('settings').get('reader'); r.onsuccess = () => resolve(r.result); });
+      const tx = db.transaction('settings', 'readwrite'); tx.objectStore('settings').put({ ...current, theme: 'dark' }); await new Promise((resolve) => { tx.oncomplete = resolve; }); db.close();
+    });
+    await page.reload(); await trigger.click();
+    assert.equal(await dialog.evaluate((element) => getComputedStyle(element).backgroundColor), 'rgb(23, 25, 28)');
+    await noOverflow(page, 'dark library sheet');
+    await page.screenshot({ path: `test-results/${engineName}-library-dark-sheet.png` });
+  } finally { await context.close(); }
+});
 
 test('Jiyomi and legacy addresses share existing readings, progress and study data; both work offline', async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });

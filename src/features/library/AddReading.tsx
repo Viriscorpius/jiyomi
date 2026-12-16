@@ -24,6 +24,7 @@ export function AddReading({
   const [title, setTitle] = useState("");
   const [author, setAuthor] = useState("");
   const [source, setSource] = useState("");
+  const [series, setSeries] = useState("");
   const [chapter, setChapter] = useState("");
   const [text, setText] = useState("");
   const [translation, setTranslation] = useState("");
@@ -68,6 +69,7 @@ export function AddReading({
       setTitle(activeDocument.title);
       setAuthor(activeDocument.author ?? "");
       setSource(activeDocument.source ?? "");
+      setSeries(activeDocument.series ?? "");
       setChapter(activeChapter?.title ?? "");
       setText(fallbackParagraphs.map((paragraph) => paragraph.text).join("\n\n"));
       setTranslation(fallbackParagraphs.map((paragraph) => paragraph.referenceTranslation ?? "").join("\n\n"));
@@ -136,10 +138,12 @@ export function AddReading({
 
       await db.transaction("rw", db.documents, db.chapters, db.paragraphs, db.decks, async () => {
         await db.documents.put({
+          ...existingDocument,
           id: documentId,
           title: title || "Untitled Reading",
           author,
           source,
+          series: series.trim() || undefined,
           type: existingDocument?.type ?? "pasted",
           createdAt: existingDocument?.createdAt ?? now,
           updatedAt: now,
@@ -167,6 +171,7 @@ export function AddReading({
     }
 
     const result = plainTextImporter.import({ title, author, source, chapter, text });
+    result.document.series = series.trim() || undefined;
     result.paragraphs = alignment.paragraphs.map((paragraph, index) => ({
       id: uid("paragraph"),
       documentId: result.document.id,
@@ -215,6 +220,10 @@ export function AddReading({
           <label>
             Chapter
             <input value={chapter} onChange={(event) => setChapter(event.target.value)} />
+          </label>
+          <label>
+            Series (optional)
+            <input value={series} onChange={(event) => setSeries(event.target.value)} />
           </label>
         </div>
         <label>

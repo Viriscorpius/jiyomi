@@ -1,4 +1,5 @@
 import { db } from "./database";
+import { validLibraryPreferences } from "../features/library/libraryModel";
 
 export const backupTables = ["documents", "chapters", "paragraphs", "dictionary", "vocabulary", "decks", "reviews", "tokenOverrides", "translations", "annotations", "penStrokes", "readingPositions", "settings"] as const;
 type Store = typeof backupTables[number];
@@ -68,6 +69,8 @@ export function parseLibraryBackup(json: string): LibraryBackup {
       if (name === "penStrokes" && (!Array.isArray(row.points) || row.points.some((point) => !Array.isArray(point) || point.length < 2 || point.some((value) => typeof value !== "number" || !Number.isFinite(value))))) throw new Error("Invalid pen stroke points.");
       if (name === "readingPositions" && ((row.progress as number) < 0 || (row.progress as number) > 1)) throw new Error("Invalid reading progress.");
       if (name === "settings" && (row.id !== "reader" || typeof row.showRomaji !== "boolean" || !["white", "old", "textured", "dark", "paper", "sepia"].includes(row.theme as string))) throw new Error("Invalid reading settings.");
+      if (name === "settings" && row.library != null && !validLibraryPreferences(row.library)) throw new Error("Invalid library preferences.");
+      if (name === "documents" && row.series != null && typeof row.series !== "string") throw new Error("Invalid series name.");
     }
     tables[name] = rows;
   }

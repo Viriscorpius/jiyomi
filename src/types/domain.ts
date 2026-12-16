@@ -6,6 +6,7 @@ export interface ReadingDocument {
   title: string;
   author?: string;
   source?: string;
+  series?: string;
   type: "article" | "essay" | "book" | "pasted";
   createdAt: string;
   updatedAt: string;
@@ -154,4 +155,17 @@ export interface ReaderSettings {
   paperTexture: number;
   showRomaji: boolean;
   fontFamily: string;
+  library?: LibraryPreferences;
+}
+
+export interface LibraryCollection { id: string; name: string; documentIds: string[] }
+export type LibraryViewMode = "list" | "grid" | "collections";
+export type LibrarySort = "recent" | "title" | "author" | "added" | "progress";
+export type ReadingStatus = "not-started" | "in-progress" | "completed";
+export interface LibraryPreferences {
+  view: LibraryViewMode;
+  sort: LibrarySort;
+  groupBySeries: boolean;
+  filters: { types: ReadingDocument["type"][]; status: ReadingStatus[]; collections: string[] };
+  collections: LibraryCollection[];
 }
