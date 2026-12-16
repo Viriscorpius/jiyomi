@@ -14,6 +14,7 @@ import { SettingsView } from "../features/settings/SettingsView";
 import { useAsyncValue } from "../hooks/useLiveQuery";
 import { ReaderSettings } from "../types/domain";
 import { defaultSettings } from "../db/sampleData";
+import { effectivePageColor, useSystemDark } from "../features/reader/readingPreferences";
 
 export type Screen = "library" | "add" | "import" | "edit" | "reader" | "vocabulary" | "flashcards" | "annotations" | "settings";
 
@@ -35,14 +36,18 @@ export function App() {
   const [definitionDraft, setDefinitionDraft] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
   const [startupError, setStartupError] = useState<string | null>(null);
-  const storedSettings = useAsyncValue<ReaderSettings | undefined>(() => db.settings.get("reader"), undefined, [refreshKey, ready]);
+  const [settingsRevision, setSettingsRevision] = useState(0);
+  const storedSettings = useAsyncValue<ReaderSettings | undefined>(() => db.settings.get("reader"), undefined, [refreshKey, settingsRevision, ready]);
   const settings = storedSettings ?? defaultSettings;
+  const systemDark = useSystemDark();
+  const pageColor = screen === "reader" ? effectivePageColor(settings, systemDark) : undefined;
+  const visualTheme = pageColor ? pageColor === "black" ? "dark" : "white" : settings.theme === "paper" || settings.theme === "sepia" ? "old" : settings.theme;
 
   useEffect(() => {
-    const dark = settings.theme === "dark";
+    const dark = visualTheme === "dark";
     document.documentElement.dataset.shellTheme = dark ? "dark" : "light";
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#17191c" : "#ffffff");
-  }, [settings.theme]);
+  }, [visualTheme]);
 
   useEffect(() => {
     let settled = false;
@@ -103,7 +108,6 @@ export function App() {
   };
 
   const invalidate = () => setRefreshKey((key) => key + 1);
-  const visualTheme = settings.theme === "paper" || settings.theme === "sepia" ? "old" : settings.theme;
 
   if (startupError) {
     return (
@@ -216,6 +220,7 @@ export function App() {
               jump={contextJump}
               onBack={() => setScreen("library")}
               onChange={invalidate}
+              onSettingsChange={() => setSettingsRevision((value) => value + 1)}
               onEditParsing={(expression) => {
                 setParsingDraft(expression);
                 setDefinitionDraft("");

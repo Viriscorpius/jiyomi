@@ -70,12 +70,51 @@ export function parseLibraryBackup(json: string): LibraryBackup {
       if (name === "readingPositions" && ((row.progress as number) < 0 || (row.progress as number) > 1)) throw new Error("Invalid reading progress.");
       if (name === "settings" && (row.id !== "reader" || typeof row.showRomaji !== "boolean" || !["white", "old", "textured", "dark", "paper", "sepia"].includes(row.theme as string))) throw new Error("Invalid reading settings.");
       if (name === "settings" && row.library != null && !validLibraryPreferences(row.library)) throw new Error("Invalid library preferences.");
+      if (name === "settings") validateReadingPreferences(row);
+      if (name === "readingPositions" && row.characterOffset != null && (typeof row.characterOffset !== "number" || !Number.isInteger(row.characterOffset) || row.characterOffset < 0)) throw new Error("Invalid reading location.");
       if (name === "documents" && row.series != null && typeof row.series !== "string") throw new Error("Invalid series name.");
     }
     tables[name] = rows;
   }
   if (!Array.isArray(input.deletedDocumentIds) || input.deletedDocumentIds.some((id) => typeof id !== "string")) throw new Error("Invalid backup preferences.");
   return { format: "jiyomi-backup", version: 1, createdAt: input.createdAt, tables, deletedDocumentIds: input.deletedDocumentIds };
+}
+
+function validateReadingPreferences(row: Row) {
+  const validateOptions = (value: unknown) => {
+    if (!record(value)) throw new Error("Invalid reader preferences.");
+    const choices: Record<string, string[]> = {
+      pageColor: ["white", "sepia", "mint", "black"], alignment: ["left", "justify"], direction: ["horizontal", "vertical"],
+      margins: ["narrow", "standard", "wide"], progress: ["page", "location", "percentage", "hidden"], ruler: ["off", "single", "multiple"],
+    };
+    for (const [key, values] of Object.entries(choices)) if (value[key] != null && !values.includes(value[key] as string)) throw new Error("Invalid reader preferences.");
+    const ranges: Record<string, [number, number]> = { brightness: [.5, 1], wordSpacing: [0, .3], characterSpacing: [0, .15], rulerOpacity: [.1, .5], rulerThickness: [16, 64] };
+    for (const [key, [min, max]] of Object.entries(ranges)) {
+      const n = value[key];
+      if (n != null && (typeof n !== "number" || !Number.isFinite(n) || n < min || n > max)) throw new Error("Invalid reader preferences.");
+    }
+    for (const key of ["systemTheme", "continuous", "audio", "audioHighlight", "tapDefinition"]) if (value[key] != null && typeof value[key] !== "boolean") throw new Error("Invalid reader preference toggle.");
+    if (value.activeTheme != null && typeof value.activeTheme !== "string") throw new Error("Invalid active theme.");
+    for (const key of ["japaneseFont", "latinFont"]) if (value[key] != null && (typeof value[key] !== "string" || /["\\\r\n]/.test(value[key] as string))) throw new Error("Invalid reader font name.");
+    if (value.rulerColor != null && (typeof value.rulerColor !== "string" || !/^#[0-9a-f]{6}$/i.test(value.rulerColor))) throw new Error("Invalid ruler colour.");
+    const actions = value.selectionActions;
+    if (actions != null && (!Array.isArray(actions) || actions.some((action) => !["highlight", "underline", "note", "copy", "dictionary", "translate", "speak", "vocabulary"].includes(action)))) throw new Error("Invalid selection actions.");
+  };
+  if (row.reading != null) validateOptions(row.reading);
+  if (row.customReadingThemes != null) {
+    if (!Array.isArray(row.customReadingThemes)) throw new Error("Invalid custom reading themes.");
+    const ids = new Set<string>();
+    for (const theme of row.customReadingThemes) {
+      if (!record(theme) || typeof theme.id !== "string" || !theme.id || ids.has(theme.id) || typeof theme.name !== "string" || !theme.name.trim() || !record(theme.values)) throw new Error("Invalid custom reading theme.");
+      ids.add(theme.id);
+      for (const key of ["fontSize", "lineHeight", "paragraphSpacing"]) {
+        const value = theme.values[key];
+        if (typeof value !== "number" || !Number.isFinite(value) || value <= 0 || value > 100) throw new Error("Invalid custom reading theme value.");
+      }
+      validateOptions(theme.values.appearance);
+    }
+  }
+  if (row.readingBookmarks != null && (!record(row.readingBookmarks) || Object.values(row.readingBookmarks).some((ids) => !Array.isArray(ids) || ids.some((id) => typeof id !== "string")))) throw new Error("Invalid reading bookmarks.");
 }
 
 export async function restoreLibraryBackup(backup: LibraryBackup): Promise<void> {

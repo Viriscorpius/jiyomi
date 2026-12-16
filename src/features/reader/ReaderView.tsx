@@ -1,6 +1,7 @@
 import getStroke from "perfect-freehand";
 import {
-  ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
   Check,
   CircleOff,
   Eraser,
@@ -8,7 +9,6 @@ import {
   Languages,
   ListPlus,
   MessageSquareText,
-  MoreHorizontal,
   Pen,
   Save,
   Settings2,
@@ -16,14 +16,20 @@ import {
   Underline,
   X,
 } from "lucide-react";
-import { MouseEvent, PointerEvent, TouchEvent, useEffect, useMemo, useRef, useState } from "react";
+import { MouseEvent, PointerEvent, TouchEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { db, uid } from "../../db/database";
 import { sampleDocument, sampleParagraphs } from "../../db/sampleData";
 import { dictionaryProvider } from "../../services/dictionary/localDictionary";
 import { tokenizerProvider } from "../../services/tokenizer/localTokenizer";
 import { translationProvider } from "../../services/translation/localTranslation";
-import { Annotation, DictionaryEntry, Paragraph, PenStroke, ReaderSettings, Token, VocabularyItem } from "../../types/domain";
+import { Annotation, Chapter, DictionaryEntry, Paragraph, PenStroke, ReaderSettings, ReadingPosition, SelectionAction, Token, VocabularyItem } from "../../types/domain";
 import { ContextJump } from "../../app/App";
+import { ReaderToolbar, ReaderPanel } from "./ReaderToolbar";
+import { ReadingSettingsSheet } from "./ReadingSettingsSheet";
+import { ReaderPanels } from "./ReaderPanels";
+import { effectivePageColor, pageColors, paginateParagraphs, speechAvailable, useSystemDark } from "./readingPreferences";
+import { useReadingAudio } from "./useReadingAudio";
+import "./readerSettings.css";
 
 interface ReaderViewProps {
   controlsVisible: boolean;
@@ -34,6 +40,7 @@ interface ReaderViewProps {
   jump?: ContextJump;
   onBack: () => void;
   onChange: () => void;
+  onSettingsChange: () => void;
   onEditParsing: (expression: string) => void;
   onEditDefinition: (expression: string) => void;
 }
@@ -52,9 +59,32 @@ interface LookupState {
   mode: "word" | "selection";
 }
 
-export function ReaderView({ controlsVisible, onControlsChange, documentId, refreshKey, settings, jump, onBack, onChange, onEditParsing, onEditDefinition }: ReaderViewProps) {
+export function ReaderView({ controlsVisible, onControlsChange, documentId, refreshKey, settings: storedSettings, jump, onBack, onChange, onSettingsChange, onEditParsing, onEditDefinition }: ReaderViewProps) {
+  const [draft, setDraft] = useState<Partial<ReaderSettings>>({});
+  const settings = { ...storedSettings, ...draft };
+  const options = settings.reading ?? {};
+  const systemDark = useSystemDark();
+  const pageColor = effectivePageColor(settings, systemDark);
+  const dark = pageColor ? pageColor === "black" : settings.theme === "dark";
+  const vertical = options.direction === "vertical";
+  const continuous = options.continuous !== false;
+  const [bounds, setBounds] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
+  const [pageAnchorId, setPageAnchorId] = useState<string>();
+  const [panel, setPanel] = useState<ReaderPanel | null>(null);
+  const panelOpener = useRef<HTMLElement | null>(null);
+  const [orientationLocked, setOrientationLocked] = useState(false);
+  const orientationLock = useRef(false);
+  const [settingsError, setSettingsError] = useState("");
+  const viewport = useRef<HTMLDivElement>(null);
+  const layoutAnchor = useRef<{ paragraphId: string; offset: number; top: number; left: number }>();
+  const requestedAnchor = useRef<{ paragraphId: string; offset: number }>();
+  const initialPosition = useRef<ReadingPosition>();
+  const restoredDocument = useRef<string>();
+  const positionTimer = useRef<number>();
+  const audio = useReadingAudio(documentId);
   const [documentTitle, setDocumentTitle] = useState("");
   const [paragraphs, setParagraphs] = useState<Paragraph[]>([]);
+  const [chapters, setChapters] = useState<Chapter[]>([]);
   const [tokens, setTokens] = useState<Record<string, Token[]>>({});
   const [titleTokens, setTitleTokens] = useState<Token[]>([]);
   const [annotations, setAnnotations] = useState<Annotation[]>([]);
@@ -70,6 +100,13 @@ export function ReaderView({ controlsVisible, onControlsChange, documentId, refr
   const [noteText, setNoteText] = useState("");
   const [showNoteComposer, setShowNoteComposer] = useState(false);
   const [readingParagraphId, setReadingParagraphId] = useState<string | null>(null);
+  const pages = useMemo(() => continuous ? [] : paginateParagraphs(paragraphs, settings, bounds.width, bounds.height), [
+    continuous, paragraphs, bounds.width, bounds.height, settings.fontSize, settings.lineHeight, settings.paragraphSpacing,
+    settings.readingWidth, options.margins, options.characterSpacing, options.wordSpacing, vertical,
+  ]);
+  const pageAnchor = pageAnchorId ?? jump?.paragraphId ?? initialPosition.current?.paragraphId ?? readingParagraphId;
+  const pageIndex = Math.max(0, pages.findIndex((page) => page.some((paragraph) => paragraph.id === pageAnchor)));
+  const displayedParagraphs = continuous ? paragraphs : pages[pageIndex] ?? [];
   const paragraphRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const assistanceTouch = useRef<{ id: number; x: number; y: number; started: number } | null>(null);
   const ignoreLookupUntil = useRef(0);
@@ -82,6 +119,88 @@ export function ReaderView({ controlsVisible, onControlsChange, documentId, refr
 
   useEffect(() => { onControlsChange(false); }, [documentId, onControlsChange]);
   useEffect(() => { if (controlsVisible) scrollIntentUntil.current = 0; }, [controlsVisible]);
+  useEffect(() => {
+    const resize = () => setBounds({ width: window.innerWidth, height: window.innerHeight });
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, []);
+  useEffect(() => () => {
+    if (orientationLock.current) screen.orientation?.unlock();
+  }, []);
+  useEffect(() => { if (!options.audio && audio.status !== "idle" && !lookup) audio.stop(); }, [options.audio]);
+
+  const locateAnchor = () => {
+    const edge = viewport.current?.getBoundingClientRect();
+    const bottom = Math.min(window.innerHeight, edge?.bottom ?? window.innerHeight);
+    const visible = (box: DOMRect) => box.bottom > 0 && box.top < bottom && box.right > 0 && box.left < window.innerWidth;
+    const requested = requestedAnchor.current;
+    if (requested) {
+      const box = findAnchor(requested.paragraphId, requested.offset)?.getBoundingClientRect();
+      if (box && visible(box)) return { ...requested, top: box.top, left: box.left };
+    }
+    for (const paragraph of displayedParagraphs) {
+      const element = paragraphRefs.current[paragraph.id];
+      if (!element || !visible(element.getBoundingClientRect())) continue;
+      const token = Array.from(element.querySelectorAll<HTMLElement>("[data-token-start]")).find((word) => [...word.getClientRects()].some(visible));
+      const rect = (token ?? element).getBoundingClientRect();
+      return { paragraphId: paragraph.id, offset: Number(token?.dataset.tokenStart ?? 0), top: rect.top, left: rect.left };
+    }
+    return undefined;
+  };
+
+  const findAnchor = (id: string, offset?: number) => {
+    const element = paragraphRefs.current[id];
+    if (offset == null) return element;
+    return [...(element?.querySelectorAll<HTMLElement>("[data-token-start]") ?? [])].find((token) => Number(token.dataset.tokenEnd) > offset) ?? element;
+  };
+
+  useEffect(() => {
+    if (panel || !options.audioHighlight || !audio.boundary) return;
+    scrollIntentUntil.current = 0;
+    const target = findAnchor(audio.boundary.paragraphId, audio.boundary.start);
+    if (target) target.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+    else if (!continuous) setPageAnchorId(audio.boundary.paragraphId);
+  }, [panel, continuous, pageIndex, options.audioHighlight, audio.boundary?.paragraphId, audio.boundary?.start]);
+
+  const updateSettings = (patch: Partial<ReaderSettings>) => {
+    layoutAnchor.current = locateAnchor();
+    if (layoutAnchor.current) {
+      const { paragraphId, offset } = layoutAnchor.current;
+      requestedAnchor.current = { paragraphId, offset };
+      setPageAnchorId(paragraphId);
+    }
+    setDraft((current) => ({ ...current, ...patch }));
+    setSettingsError("");
+    void db.transaction("rw", db.settings, async () => {
+      const latest = await db.settings.get("reader");
+      await db.settings.put({ ...(latest ?? storedSettings), ...patch });
+    }).then(onSettingsChange).catch(() => setSettingsError("These settings could not be saved. Try changing the setting again."));
+  };
+
+  const restoreAnchor = (anchor: NonNullable<typeof layoutAnchor.current>) => {
+    const target = findAnchor(anchor.paragraphId, anchor.offset);
+    if (!target) return;
+    const box = target.getBoundingClientRect();
+    if (vertical) viewport.current?.scrollBy({ left: box.left - anchor.left, behavior: "instant" });
+    else window.scrollBy({ top: box.top - anchor.top, behavior: "instant" });
+    const result = target.getBoundingClientRect();
+    if (result.right <= 0 || result.left >= window.innerWidth || result.bottom <= 0 || result.top >= window.innerHeight) {
+      target.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+    }
+  };
+
+  useLayoutEffect(() => {
+    const anchor = layoutAnchor.current;
+    if (!anchor) return;
+    layoutAnchor.current = undefined;
+    restoreAnchor(anchor);
+  }, [draft]);
+
+  const closeReadingSettings = () => {
+    const anchor = locateAnchor();
+    setPanel(null);
+    if (anchor) requestAnimationFrame(() => restoreAnchor(anchor));
+  };
 
   useEffect(() => {
     if (!showControlsHint) return;
@@ -95,22 +214,31 @@ export function ReaderView({ controlsVisible, onControlsChange, documentId, refr
       if (blankTap.current) blankTap.current.moved = true;
       const target = event.target;
       if (target instanceof Element && target.closest(".lookup-popover, .note-modal, .pen-toolbar, .shell-nav")) return;
-      if (penMode || showNoteComposer || lookup) return;
+      if (penMode || showNoteComposer || lookup || panel) return;
       // Ignore scrolls caused by layout, focus, or restoring reading position.
       if (Date.now() > scrollIntentUntil.current) return;
+      requestedAnchor.current = undefined;
       if (document.activeElement instanceof HTMLElement && document.activeElement.closest(".reader-controls-access")) document.activeElement.blur();
       onControlsChange(false);
       setShowControlsHint(false);
+      window.clearTimeout(positionTimer.current);
+      positionTimer.current = window.setTimeout(() => {
+        const anchor = locateAnchor();
+        if (anchor) void savePosition(anchor.paragraphId, anchor.offset, false);
+      }, 220);
     };
     const onWheel = () => { scrollIntentUntil.current = Date.now() + 1500; };
     const onTouchMove = (event: globalThis.TouchEvent) => {
       const start = blankTap.current, touch = event.touches[0];
-      if (start && touch && Math.abs(touch.clientY - start.y) > 12 && Math.abs(touch.clientY - start.y) > Math.abs(touch.clientX - start.x)) scrollIntentUntil.current = Date.now() + 1500;
+      if (!start || !touch) return;
+      const dx = Math.abs(touch.clientX - start.x), dy = Math.abs(touch.clientY - start.y);
+      if (vertical ? dx > 12 && dx > dy : dy > 12 && dy > dx) scrollIntentUntil.current = Date.now() + 1500;
     };
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target;
+      if (panel) return;
       if (event.isComposing || (target instanceof Element && target.closest("input, textarea, select, [contenteditable='true']") && event.key !== "Escape")) return;
-      if (["PageDown", "PageUp", "ArrowDown", "ArrowUp", "Home", "End", " "].includes(event.key) && !(target instanceof Element && target.closest("button, a, [role='button']"))) scrollIntentUntil.current = Date.now() + 1500;
+      if (["PageDown", "PageUp", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End", " "].includes(event.key) && !(target instanceof Element && target.closest("button, a, [role='button']"))) scrollIntentUntil.current = Date.now() + 1500;
       if (event.key === "Tab") {
         onControlsChange(true);
         setShowControlsHint(false);
@@ -130,13 +258,15 @@ export function ReaderView({ controlsVisible, onControlsChange, documentId, refr
     window.addEventListener("touchmove", onTouchMove, { passive: true });
     window.addEventListener("keydown", onKeyDown);
     return () => { window.removeEventListener("scroll", onScroll, true); window.removeEventListener("wheel", onWheel); window.removeEventListener("touchmove", onTouchMove); window.removeEventListener("keydown", onKeyDown); };
-  }, [controlsVisible, onControlsChange, penMode, showNoteComposer, lookup]);
+  }, [controlsVisible, onControlsChange, penMode, showNoteComposer, lookup, panel, vertical, paragraphs, pageIndex, continuous]);
+
+  useEffect(() => () => window.clearTimeout(positionTimer.current), [documentId]);
 
   const toggleControlsOnBlankTap = (event: MouseEvent<HTMLElement>) => {
     const target = event.target as Element;
     const start = blankTap.current;
     blankTap.current = null;
-    if (penMode || showNoteComposer || start?.blocked || start?.moved || Date.now() < ignoreLookupUntil.current || window.getSelection()?.toString()) return;
+    if (panel || penMode || showNoteComposer || start?.blocked || start?.moved || Date.now() < ignoreLookupUntil.current || window.getSelection()?.toString()) return;
     if (start && (Math.abs(event.clientX - start.x) > 12 || Math.abs(event.clientY - start.y) > 12)) return;
     if (target.closest("button, a, input, textarea, select, summary, .reader-token, .lookup-popover, .note-modal, .pen-toolbar, .paragraph-translation, .paragraph-romaji")) return;
     onControlsChange(!controlsVisible);
@@ -146,12 +276,14 @@ export function ReaderView({ controlsVisible, onControlsChange, documentId, refr
   useEffect(() => {
     let alive = true;
     async function load() {
-      const [doc, paras, marks, cards, strokes] = await Promise.all([
+      const [doc, paras, marks, cards, strokes, sections, position] = await Promise.all([
         db.documents.get(documentId),
         db.paragraphs.where("documentId").equals(documentId).sortBy("order"),
         db.annotations.where("documentId").equals(documentId).toArray(),
         db.vocabulary.where("documentId").equals(documentId).toArray(),
         db.penStrokes.where("documentId").equals(documentId).toArray(),
+        db.chapters.where("documentId").equals(documentId).sortBy("order"),
+        db.readingPositions.get(documentId),
       ]);
       if (!alive) return;
       const fallbackParagraphs =
@@ -167,6 +299,8 @@ export function ReaderView({ controlsVisible, onControlsChange, documentId, refr
           : paras;
       const resolvedTitle = doc?.title ?? (documentId === sampleDocument.id ? sampleDocument.title : "");
       setDocumentTitle(resolvedTitle);
+      if (restoredDocument.current !== documentId) initialPosition.current = position;
+      setChapters(sections);
       setParagraphs(fallbackParagraphs);
       setAnnotations(marks);
       setSavedFlashcards(cards);
@@ -185,6 +319,15 @@ export function ReaderView({ controlsVisible, onControlsChange, documentId, refr
     };
   }, [documentId, refreshKey]);
 
+  useLayoutEffect(() => {
+    if (!paragraphs.length || paragraphs[0].documentId !== documentId || restoredDocument.current === documentId) return;
+    const position = initialPosition.current;
+    if (position?.characterOffset && !tokens[position.paragraphId]) return;
+    restoredDocument.current = documentId;
+    if (jump?.paragraphId) return;
+    if (position) findAnchor(position.paragraphId, position.characterOffset)?.scrollIntoView({ block: "start", inline: "start", behavior: "instant" });
+  }, [documentId, paragraphs, jump, tokens]);
+
   const assistOpen = Boolean(translationParagraph || romajiParagraph);
   const titleParagraph = useMemo<Paragraph>(
     () => ({
@@ -198,28 +341,44 @@ export function ReaderView({ controlsVisible, onControlsChange, documentId, refr
   );
 
   useEffect(() => {
+    setPageAnchorId(jump?.paragraphId);
+    requestedAnchor.current = jump?.paragraphId ? { paragraphId: jump.paragraphId, offset: jump.characterStart ?? 0 } : undefined;
     setReadingParagraphId(null);
     setLookup(null);
     setTranslationParagraph(null);
     setRomajiParagraph(null);
-  }, [documentId]);
+  }, [documentId, jump?.paragraphId]);
 
   useEffect(() => {
     const visible = new Set<number>();
+    const indexes = new Map(paragraphs.map((paragraph, index) => [paragraph.id, index]));
     const observer = new IntersectionObserver((entries) => {
       for (const entry of entries) {
-        const index = paragraphs.findIndex((paragraph) => paragraph.id === (entry.target as HTMLElement).dataset.paragraphId);
+        const index = indexes.get((entry.target as HTMLElement).dataset.paragraphId ?? "");
+        if (index === undefined) continue;
         if (entry.isIntersecting) visible.add(index); else visible.delete(index);
       }
       const index = Math.min(...visible);
       if (paragraphs[index]) setReadingParagraphId(paragraphs[index].id);
-    }, { rootMargin: "0px 0px -45% 0px" });
-    for (const paragraph of paragraphs) {
+    }, { root: vertical ? viewport.current : null, rootMargin: vertical ? "0px 0px 0px -45%" : "0px 0px -45% 0px" });
+    for (const paragraph of displayedParagraphs) {
       const element = paragraphRefs.current[paragraph.id];
       if (element) observer.observe(element);
     }
     return () => observer.disconnect();
-  }, [paragraphs]);
+  }, [paragraphs, vertical, continuous, pageIndex]);
+
+  useEffect(() => {
+    const element = viewport.current;
+    if (!vertical || !element) return;
+    const turnWheel = (event: WheelEvent) => {
+      if (panel || event.ctrlKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+      event.preventDefault();
+      element.scrollLeft -= event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientWidth : 1);
+    };
+    element.addEventListener("wheel", turnWheel, { passive: false });
+    return () => element.removeEventListener("wheel", turnWheel);
+  }, [vertical, panel]);
 
   useEffect(() => {
     if (!jump?.paragraphId) return;
@@ -228,7 +387,7 @@ export function ReaderView({ controlsVisible, onControlsChange, documentId, refr
       return;
     }
     const element = paragraphRefs.current[jump.paragraphId];
-    element?.scrollIntoView({ block: "center", behavior: "smooth" });
+    findAnchor(jump.paragraphId, jump.characterStart)?.scrollIntoView({ block: "center", inline: "center", behavior: "smooth" });
     if (jump.characterStart !== undefined && jump.characterEnd !== undefined) {
       const timer = window.setTimeout(() => {
         element?.classList.remove("context-pulse");
@@ -266,19 +425,21 @@ export function ReaderView({ controlsVisible, onControlsChange, documentId, refr
   const paragraphNumber = paragraphs.findIndex((paragraph) => paragraph.id === readingParagraphId) + 1;
   const progress = paragraphs.length ? paragraphNumber / paragraphs.length : 0;
 
-  const savePosition = async (paragraphId: string) => {
+  const savePosition = async (paragraphId: string, characterOffset?: number, notify = true) => {
     const index = paragraphs.findIndex((paragraph) => paragraph.id === paragraphId);
     await db.readingPositions.put({
       documentId,
       paragraphId,
       progress: paragraphs.length ? (index + 1) / paragraphs.length : 0,
+      ...(characterOffset === undefined ? {} : { characterOffset }),
       updatedAt: new Date().toISOString(),
     });
-    onChange();
+    if (notify) onChange();
   };
 
   const openWordLookup = async (event: MouseEvent<HTMLSpanElement>, paragraph: Paragraph, token: Token) => {
     event.stopPropagation();
+    if (options.tapDefinition === false && event.type === "click") return;
     if (Date.now() < ignoreLookupUntil.current) return;
     if (penMode || token.surface.length === 1 && !/[一-龯ぁ-んァ-ン]/.test(token.surface)) return;
     const rect = event.currentTarget.getBoundingClientRect();
@@ -296,20 +457,26 @@ export function ReaderView({ controlsVisible, onControlsChange, documentId, refr
       entries,
       mode: "word",
     });
-    await savePosition(paragraph.id);
+    await savePosition(paragraph.id, token.start);
   };
 
   const handleSelection = async () => {
-    if (penMode) return;
+    if (penMode || panel) return;
     const selection = window.getSelection();
-    const selected = selection?.toString().trim();
-    if (!selection || !selected || selection.rangeCount === 0) return;
-    const node = selection.anchorNode?.parentElement?.closest("[data-paragraph-id]") as HTMLElement | null;
+    if (!selection || selection.rangeCount === 0) return;
+    const range = selection.getRangeAt(0);
+    const raw = range.toString().replace(/\u2060/g, "");
+    const selected = raw.trim();
+    if (!selected) return;
+    const node = range.startContainer.parentElement?.closest("[data-paragraph-id]") as HTMLElement | null;
     const paragraph = node?.dataset.paragraphId === titleParagraph.id ? titleParagraph : paragraphs.find((item) => item.id === node?.dataset.paragraphId);
-    if (!paragraph) return;
-    const start = paragraph.text.indexOf(selected);
-    if (start < 0) return;
-    const rect = selection.getRangeAt(0).getBoundingClientRect();
+    const text = node?.matches(".reader-title") ? node : node?.querySelector(".japanese-paragraph");
+    if (!paragraph || !text?.contains(range.startContainer) || !text.contains(range.endContainer)) return;
+    const preceding = range.cloneRange();
+    preceding.setStart(text, 0);
+    preceding.setEnd(range.startContainer, range.startOffset);
+    const start = preceding.toString().replace(/\u2060/g, "").length + raw.length - raw.trimStart().length;
+    const rect = range.getBoundingClientRect();
     const entries = await dictionaryProvider.lookup(selected, documentId);
     const position = getLookupPosition(rect, 10);
     setLookup({
@@ -324,7 +491,7 @@ export function ReaderView({ controlsVisible, onControlsChange, documentId, refr
       entries,
       mode: "selection",
     });
-    await savePosition(paragraph.id);
+    await savePosition(paragraph.id, start);
   };
 
   const addFlashcard = async (state = lookup) => {
@@ -428,6 +595,7 @@ export function ReaderView({ controlsVisible, onControlsChange, documentId, refr
   };
 
   const startAssistanceSwipe = (event: TouchEvent<HTMLDivElement>) => {
+    if (vertical) return;
     assistanceTouch.current = null;
     if (penMode || event.touches.length !== 1 || !window.matchMedia("(hover: none) and (pointer: coarse)").matches) return;
     if (!(event.target as Element).closest(".japanese-paragraph")) return;
@@ -525,8 +693,57 @@ export function ReaderView({ controlsVisible, onControlsChange, documentId, refr
     "--reader-width": `${settings.readingWidth}px`,
     "--paragraph-space": `${settings.paragraphSpacing}em`,
     "--paper-texture": settings.paperTexture,
-    fontFamily: settings.fontFamily,
+    "--reading-word-spacing": `${options.wordSpacing ?? 0}em`,
+    "--reading-character-spacing": `${options.characterSpacing ?? 0}em`,
+    "--reading-alignment": options.alignment === "justify" ? "justify" : "start",
+    "--reading-brightness": options.brightness ?? 1,
+    "--ruler-color": options.rulerColor ?? "#f0c94d",
+    "--ruler-opacity": options.rulerOpacity ?? .25,
+    "--ruler-size": `${options.rulerThickness ?? 32}px`,
+    "--reading-page": pageColor ? pageColors[pageColor].background : undefined,
+    "--reading-ink": pageColor ? pageColors[pageColor].ink : undefined,
+    fontFamily: [options.latinFont, options.japaneseFont].filter(Boolean).map((font) => `"${font}"`).concat(settings.fontFamily).join(", "),
   } as React.CSSProperties;
+
+  const currentId = readingParagraphId ?? paragraphs[0]?.id;
+  const bookmarks = settings.readingBookmarks?.[documentId] ?? [];
+  const toggleBookmark = (id: string) => updateSettings({ readingBookmarks: { ...settings.readingBookmarks,
+    [documentId]: bookmarks.includes(id) ? bookmarks.filter((item) => item !== id) : [...bookmarks, id] } });
+  const goTo = (id: string, offset?: number) => {
+    requestedAnchor.current = { paragraphId: id, offset: offset ?? 0 };
+    setPageAnchorId(id);
+    setReadingParagraphId(id);
+    setPanel(null);
+    requestAnimationFrame(() => {
+      if (id === titleParagraph.id) window.scrollTo({ top: 0 });
+      else findAnchor(id, offset)?.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+      void savePosition(id, offset, false);
+    });
+  };
+  const turnPage = (delta: number) => {
+    const next = pages[pageIndex + delta]?.[0];
+    if (!next) return;
+    window.clearTimeout(positionTimer.current);
+    scrollIntentUntil.current = 0;
+    setLookup(null); setTranslationParagraph(null); setRomajiParagraph(null);
+    requestedAnchor.current = { paragraphId: next.id, offset: 0 };
+    setPageAnchorId(next.id); setReadingParagraphId(next.id);
+    requestAnimationFrame(() => {
+      viewport.current?.scrollTo({ left: 0, behavior: "instant" });
+      window.scrollTo({ top: 0, behavior: "instant" });
+      void savePosition(next.id, 0, false);
+    });
+  };
+  const readAloud = () => {
+    const start = Math.max(0, paragraphs.findIndex((paragraph) => paragraph.id === currentId));
+    audio.play(paragraphs.slice(start).map((paragraph) => ({ paragraphId: paragraph.id, text: paragraph.text })));
+  };
+  const location = `Paragraph ${paragraphNumber} of ${paragraphs.length}`;
+  const percent = `${Math.round(progress * 100)}%`;
+  let progressText = `${location} · ${percent}`;
+  if (options.progress === "percentage") progressText = percent;
+  else if (options.progress === "location" || (options.progress === "page" && continuous)) progressText = location;
+  else if (!continuous) progressText = `Page ${pageIndex + 1} of ${Math.max(1, pages.length)}`;
 
   return (
     <section className={penMode ? "reader-shell pen-active" : "reader-shell"} onClick={toggleControlsOnBlankTap}
@@ -536,23 +753,11 @@ export function ReaderView({ controlsVisible, onControlsChange, documentId, refr
       onMouseUp={handleSelection} onTouchEnd={() => { window.setTimeout(() => { if (Date.now() >= ignoreLookupUntil.current) void handleSelection(); }, 300); }}>
       <button className="reader-controls-access" aria-expanded={controlsVisible} onClick={(event) => { event.stopPropagation(); if (controlsVisible) event.currentTarget.blur(); onControlsChange(!controlsVisible); setShowControlsHint(false); }}>{controlsVisible ? "Hide reading controls" : "Show reading controls"}</button>
       {showControlsHint && !controlsVisible && <p className="reader-controls-hint" role="status">Tap blank space to show controls</p>}
-      <header className="reader-topbar" hidden={!controlsVisible}>
-        <button className="reader-link" onClick={onBack}>
-          <ArrowLeft size={18} />
-          Library
-        </button>
-        <div className="reader-tools">
-          <button title="Reader settings" className="icon-button">
-            <Settings2 size={18} />
-          </button>
-          <button title="Pen mode" className={penMode ? "icon-button active" : "icon-button"} onClick={() => { setPenMode((value) => !value); onControlsChange(true); }}>
-            <Pen size={18} />
-          </button>
-          <button title="More" className="icon-button">
-            <MoreHorizontal size={18} />
-          </button>
-        </div>
-      </header>
+      <ReaderToolbar visible={controlsVisible} title={documentTitle} onBack={onBack} onPanel={(next, opener) => {
+        panelOpener.current = opener;
+        scrollIntentUntil.current = 0;
+        setLookup(null); setPanel(next);
+      }} />
 
       {penMode && (
         <div className="pen-toolbar">
@@ -563,8 +768,9 @@ export function ReaderView({ controlsVisible, onControlsChange, documentId, refr
         </div>
       )}
 
-      <article className={assistOpen ? "reader-article assist-open" : "reader-article"} style={articleStyle}>
-          <h1 className="reader-title" data-paragraph-id={titleParagraph.id}>
+      <div ref={viewport} className={`reader-viewport${vertical ? " reader-viewport-vertical" : ""}`} tabIndex={vertical ? 0 : undefined} role={vertical ? "region" : undefined} aria-label={vertical ? "Vertical reading area" : undefined}>
+      <article lang="ja" className={`reader-article${assistOpen ? " assist-open" : ""}${pageColor ? " reader-page-color" : ""}${options.margins && options.margins !== "standard" ? ` reader-margins-${options.margins}` : ""}`} style={articleStyle}>
+          {(continuous || pageIndex === 0) && <h1 className="reader-title" data-paragraph-id={titleParagraph.id}>
             {renderTokenRuns({
               annotations,
               documentId,
@@ -573,8 +779,8 @@ export function ReaderView({ controlsVisible, onControlsChange, documentId, refr
               paragraph: titleParagraph,
               tokens: titleTokens.length ? titleTokens : [{ surface: documentTitle, start: 0, end: documentTitle.length }],
             })}
-          </h1>
-        {paragraphs.map((paragraph) => (
+          </h1>}
+        {displayedParagraphs.map((paragraph) => (
           <div
             key={paragraph.id}
             data-paragraph-id={paragraph.id}
@@ -597,6 +803,7 @@ export function ReaderView({ controlsVisible, onControlsChange, documentId, refr
                 onLookup: openWordLookup,
                 paragraph,
                 tokens: tokens[paragraph.id] ?? [{ surface: paragraph.text, start: 0, end: paragraph.text.length }],
+                speech: options.audioHighlight && audio.boundary?.paragraphId === paragraph.id ? audio.boundary : undefined,
               })}
             </p>
             <div className="assist-peek" hidden={!controlsVisible}>
@@ -613,6 +820,7 @@ export function ReaderView({ controlsVisible, onControlsChange, documentId, refr
                 Rō
               </button>
             </div>
+            {vertical && controlsVisible && <div className="reader-vertical-assistance"><button onClick={() => revealParagraphTranslation(paragraph)}>English</button><button onClick={() => setRomajiParagraph((active) => active === paragraph.id ? null : paragraph.id)}>Romaji</button></div>}
             {translationParagraph === paragraph.id && <div className="paragraph-translation">{paragraph.referenceTranslation}</div>}
             {romajiParagraph === paragraph.id && <div className="paragraph-romaji">{paragraph.referenceRomaji || paragraphRomaji(tokens[paragraph.id] ?? [])}</div>}
             <StrokeLayer
@@ -623,8 +831,30 @@ export function ReaderView({ controlsVisible, onControlsChange, documentId, refr
             />
           </div>
         ))}
-        <footer className="reader-progress" hidden={!controlsVisible}>Paragraph {paragraphNumber} of {paragraphs.length} · {Math.round(progress * 100)}%</footer>
       </article>
+      </div>
+      {options.ruler && options.ruler !== "off" && <div aria-hidden="true" className={`reading-ruler ${vertical ? "vertical" : "horizontal"} ${options.ruler}${panel === "settings" ? " reading-ruler-preview" : ""}`} style={articleStyle} />}
+      {!continuous && pages.length > 1 && <div className={`reader-page-controls${vertical ? " reverse" : ""}`} hidden={!controlsVisible} aria-label="Page controls">
+        <button type="button" className="page-turn page-turn-prev" aria-label="Previous page" disabled={pageIndex === 0} onClick={() => turnPage(-1)}>{vertical ? <ChevronRight /> : <ChevronLeft />}</button>
+        {options.progress !== "hidden" && <span>{progressText}</span>}
+        <button type="button" className="page-turn page-turn-next" aria-label="Next page" disabled={pageIndex === pages.length - 1} onClick={() => turnPage(1)}>{vertical ? <ChevronLeft /> : <ChevronRight />}</button>
+      </div>}
+      {(continuous || pages.length <= 1 || !controlsVisible) && <footer className={`reader-progress${!controlsVisible ? " reader-progress-immersive" : ""}`} hidden={options.progress === "hidden" || (!controlsVisible && !options.progress)}>{progressText}</footer>}
+
+      {(options.audio || audio.status !== "idle" || audio.error) && speechAvailable() && <div className="reader-audio" aria-label="Audio playback">
+        {audio.status === "idle" ? <button onClick={readAloud}>Read aloud</button> : <><button onClick={audio.pauseOrResume}>{audio.status === "paused" ? "Resume" : "Pause"}</button><button onClick={audio.stop}>Stop</button></>}
+        {audio.error && <span role="status">{audio.error}</span>}
+      </div>}
+
+      {panel === "settings" && <ReadingSettingsSheet settings={settings} dark={dark} opener={panelOpener.current} onClose={closeReadingSettings} onUpdate={updateSettings}
+        saveError={settingsError} orientationLocked={orientationLocked} setOrientationLocked={(locked) => {
+          if (!viewport.current) { if (locked) screen.orientation?.unlock(); return; }
+          orientationLock.current = locked; setOrientationLocked(locked);
+        }} />}
+      {panel && panel !== "settings" && <ReaderPanels panel={panel} dark={dark} opener={panelOpener.current} onClose={() => setPanel(null)} chapters={chapters} paragraphs={paragraphs} annotations={annotations}
+        currentId={currentId} bookmarks={bookmarks} onBookmark={toggleBookmark} onGo={goTo} penMode={penMode} onPen={() => { setPanel(null); setPenMode((value) => !value); }}
+        onRead={speechAvailable() ? () => { setPanel(null); readAloud(); } : undefined} />}
+      {!panel && settingsError && <p className="reader-settings-error" role="alert">{settingsError}</p>}
 
       {lookup && (
         <LookupPopover
@@ -636,6 +866,9 @@ export function ReaderView({ controlsVisible, onControlsChange, documentId, refr
           onHighlight={() => toggleAnnotation("highlight")}
           onUnderline={() => toggleAnnotation("underline")}
           onNote={handleNoteToggle}
+          showRomaji={settings.showRomaji}
+          actions={lookup.mode === "selection" ? options.selectionActions : undefined}
+          onSpeak={speechAvailable() ? () => audio.play([{ paragraphId: lookup.paragraph.id, text: lookup.expression, offset: lookup.start }]) : undefined}
           onEditParsing={() => {
             onEditParsing(lookup.expression);
             setLookup(null);
@@ -692,6 +925,9 @@ function LookupPopover({
   onEditParsing,
   onEditDefinition,
   annotationState,
+  showRomaji,
+  actions,
+  onSpeak,
 }: {
   lookup: LookupState;
   flashcardSaved: boolean;
@@ -703,6 +939,9 @@ function LookupPopover({
   onNote: () => void;
   onEditParsing: () => void;
   onEditDefinition: () => void;
+  showRomaji: boolean;
+  actions?: SelectionAction[];
+  onSpeak?: () => void;
   annotationState: {
     highlight: boolean;
     underline: boolean;
@@ -712,6 +951,8 @@ function LookupPopover({
   const main = lookup.entries[0];
   const alternateEntries = lookup.entries.slice(1);
   const [clickedAction, setClickedAction] = useState<string | null>(null);
+  const [copyError, setCopyError] = useState(false);
+  const hasAction = (action: SelectionAction) => !actions || actions.includes(action);
   const confirmAction = async (action: string, handler: () => void | Promise<void>) => {
     setClickedAction(action);
     await handler();
@@ -728,10 +969,10 @@ function LookupPopover({
     >
       <button className="popover-close" aria-label="Close lookup" onClick={onClose}><CircleOff size={16} /></button>
       <h2>{lookup.expression}</h2>
-      {main ? (
+      {hasAction("dictionary") && (main ? (
         <>
           <p className="reading-line">{main.reading}</p>
-          <p className="romaji-line">{main.romaji}</p>
+          {showRomaji && <p className="romaji-line">{main.romaji}</p>}
           <p className="meaning-line">{main.meanings.join("; ")}</p>
           {alternateEntries.length > 0 && (
             <div className="alternate-entries">
@@ -739,7 +980,7 @@ function LookupPopover({
               {alternateEntries.map((entry) => (
                 <div className="alternate-entry" key={entry.id}>
                   <strong>{entry.expression}</strong>
-                  <small>{[entry.reading, entry.romaji].filter(Boolean).join(" · ")}</small>
+                  <small>{[entry.reading, showRomaji ? entry.romaji : ""].filter(Boolean).join(" · ")}</small>
                   <p>{entry.meanings.join("; ")}</p>
                 </div>
               ))}
@@ -748,42 +989,47 @@ function LookupPopover({
         </>
       ) : (
         <p className="meaning-line">No exact local entry yet. Save it as a phrase or request translation.</p>
-      )}
+      ))}
       {lookup.translation && <p className="translation-result">{lookup.translation}</p>}
       <div className="popover-actions">
-        <button className={actionClass("translate")} onClick={() => confirmAction("translate", onTranslate)}>
+        {hasAction("translate") && <button className={actionClass("translate")} onClick={() => confirmAction("translate", onTranslate)}>
           <Languages size={15} />
           {clickedAction === "translate" ? "Translated" : "Translate"}
-        </button>
-        <button className={actionClass("flashcard", flashcardSaved)} disabled={flashcardSaved} onClick={() => confirmAction("flashcard", onFlashcard)}>
+        </button>}
+        {hasAction("vocabulary") && <button className={actionClass("flashcard", flashcardSaved)} disabled={flashcardSaved} onClick={() => confirmAction("flashcard", onFlashcard)}>
           <ListPlus size={15} />
           {flashcardSaved || clickedAction === "flashcard" ? "Card saved" : "Make card"}
-        </button>
-        <button className={actionClass("definition")} onClick={() => confirmAction("definition", onEditDefinition)}>
+        </button>}
+        {hasAction("dictionary") && <><button className={actionClass("definition")} onClick={() => confirmAction("definition", onEditDefinition)}>
           <Save size={15} />
           Edit definition
         </button>
         <button className={actionClass("parsing")} onClick={() => confirmAction("parsing", onEditParsing)}>
           <Settings2 size={15} />
           Edit parsing
-        </button>
-        <button className={actionClass("highlight", annotationState.highlight)} onClick={() => confirmAction("highlight", onHighlight)}>
+        </button></>}
+        {hasAction("highlight") && <button className={actionClass("highlight", annotationState.highlight)} onClick={() => confirmAction("highlight", onHighlight)}>
           <Highlighter size={15} />
           {clickedAction === "highlight" ? "Updated" : annotationState.highlight ? "Remove highlight" : "Highlight"}
-        </button>
-        <button className={actionClass("underline", annotationState.underline)} onClick={() => confirmAction("underline", onUnderline)}>
+        </button>}
+        {hasAction("underline") && <button className={actionClass("underline", annotationState.underline)} onClick={() => confirmAction("underline", onUnderline)}>
           <Underline size={15} />
           {clickedAction === "underline" ? "Updated" : annotationState.underline ? "Remove underline" : "Underline"}
-        </button>
-        <button className={actionClass("note", annotationState.note)} onClick={() => confirmAction("note", onNote)}>
+        </button>}
+        {hasAction("note") && <button className={actionClass("note", annotationState.note)} onClick={() => confirmAction("note", onNote)}>
           <MessageSquareText size={15} />
           {clickedAction === "note" ? "Updated" : annotationState.note ? "Remove note" : "Note"}
-        </button>
-        <button className={actionClass("save-word", flashcardSaved)} disabled={flashcardSaved} onClick={() => confirmAction("save-word", onFlashcard)}>
+        </button>}
+        {hasAction("vocabulary") && <button className={actionClass("save-word", flashcardSaved)} disabled={flashcardSaved} onClick={() => confirmAction("save-word", onFlashcard)}>
           <Star size={15} />
           {flashcardSaved || clickedAction === "save-word" ? "Saved" : "Save word"}
-        </button>
+        </button>}
+        {lookup.mode === "selection" && hasAction("copy") && navigator.clipboard && <button onClick={() => confirmAction("copy", async () => {
+          try { await navigator.clipboard.writeText(lookup.expression); setCopyError(false); } catch { setCopyError(true); }
+        })}>{clickedAction === "copy" && !copyError ? "Copied" : "Copy"}</button>}
+        {lookup.mode === "selection" && hasAction("speak") && onSpeak && <button onClick={onSpeak}>Read aloud</button>}
       </div>
+      {copyError && <p role="status">Clipboard access is unavailable.</p>}
     </div>
   );
 }
@@ -852,6 +1098,7 @@ function renderTokenRuns({
   onLookup,
   paragraph,
   tokens,
+  speech,
 }: {
   annotations: Annotation[];
   documentId: string;
@@ -859,6 +1106,7 @@ function renderTokenRuns({
   onLookup: (event: MouseEvent<HTMLSpanElement>, paragraph: Paragraph, token: Token) => void;
   paragraph: Paragraph;
   tokens: Token[];
+  speech?: { start: number; end: number };
 }) {
   return readerTokenRuns(tokens).map((run, runIndex) => (
     <span className={run.noBreak ? "reader-run no-break-run" : "reader-run"} key={`${paragraph.id}-run-${runIndex}`}>
@@ -878,7 +1126,9 @@ function renderTokenRuns({
         return (
           <span
             key={`${token.surface}-${runIndex}-${tokenIndex}-${token.start}`}
-            className={tokenClass(token.surface, tokenAnnotations, pulse)}
+            className={`${tokenClass(token.surface, tokenAnnotations, pulse)}${speech && token.start < speech.end && token.end > speech.start ? " reading-narrated" : ""}`}
+            data-token-start={token.start}
+            data-token-end={token.end}
             onClick={(event) => onLookup(event, paragraph, token)}
             onContextMenu={(event) => {
               event.preventDefault();

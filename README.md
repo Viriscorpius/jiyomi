@@ -87,7 +87,9 @@ View, sorting, series grouping, filters, and collections are saved in the existi
 
 ## Distraction-free reading
 
-The reader shows the complete article in a continuous vertical scroll, including every saved paragraph. Text is not divided into hidden pages. The top toolbar, navigation, and progress display start hidden. Tap or click blank space in a margin or between paragraphs to show them; tap blank space again or resume scrolling to hide them. Controls appear as overlays without shifting the text, and desktop reading is centered without reserving a sidebar. Word taps and paragraph swipes keep their existing actions. Scrolling a lookup menu or using pen/note tools keeps those tools available.
+The reader opens in continuous scrolling mode with every saved paragraph available. Tap or click blank space to reveal the toolbar with chapters, document search, the notebook and **Aa** reading settings. Tap blank space again or resume scrolling to hide it. Word taps, text selection, notes and pen tools keep their own controls.
+
+Use **Aa** to adjust fonts, spacing, page colour, writing direction and brightness without leaving the reader. **Layout → Continuous Scrolling** switches between scrolling and paragraph-based pages. Reveal the toolbar to use **Previous page** and **Next page** when paging. Vertical Japanese runs from right to left, with English and Romaji controls available when navigation is visible. **Themes** saves and applies presets. **More** holds progress, narration, the ruler and study options. Fonts and speech voices depend on the device, and narration highlights sentences when the speech engine reports text boundaries.
 
 A brief first-use hint explains how to reveal controls. On a keyboard, **Escape** toggles the controls (or dismisses an open lookup/tool first), and **Tab** reveals them for navigation. Screen readers can activate **Show reading controls**. Library and Settings keep their normal navigation.
 

@@ -143,6 +143,7 @@ export interface ReadingPosition {
   paragraphId: string;
   progress: number;
   updatedAt: string;
+  characterOffset?: number;
 }
 
 export interface ReaderSettings {
@@ -156,6 +157,49 @@ export interface ReaderSettings {
   showRomaji: boolean;
   fontFamily: string;
   library?: LibraryPreferences;
+  reading?: ReadingOptions;
+  customReadingThemes?: CustomReadingTheme[];
+  readingBookmarks?: Record<string, string[]>;
+}
+
+export type PageColor = "white" | "sepia" | "mint" | "black";
+export type SelectionAction = "highlight" | "underline" | "note" | "copy" | "dictionary" | "translate" | "speak" | "vocabulary";
+
+export interface ReadingOptions {
+  japaneseFont?: string;
+  latinFont?: string;
+  wordSpacing?: number;
+  characterSpacing?: number;
+  pageColor?: PageColor;
+  systemTheme?: boolean;
+  alignment?: "left" | "justify";
+  direction?: "horizontal" | "vertical";
+  continuous?: boolean;
+  margins?: "narrow" | "standard" | "wide";
+  brightness?: number;
+  progress?: "page" | "location" | "percentage" | "hidden";
+  ruler?: "off" | "single" | "multiple";
+  rulerColor?: string;
+  rulerOpacity?: number;
+  rulerThickness?: number;
+  audio?: boolean;
+  audioHighlight?: boolean;
+  tapDefinition?: boolean;
+  selectionActions?: SelectionAction[];
+  activeTheme?: string;
+}
+
+export interface ReadingThemeValues {
+  fontSize: number;
+  lineHeight: number;
+  paragraphSpacing: number;
+  appearance: Pick<ReadingOptions, "japaneseFont" | "latinFont" | "wordSpacing" | "characterSpacing" | "pageColor" | "systemTheme" | "alignment" | "margins">;
+}
+
+export interface CustomReadingTheme {
+  id: string;
+  name: string;
+  values: ReadingThemeValues;
 }
 
 export interface LibraryCollection { id: string; name: string; documentIds: string[] }

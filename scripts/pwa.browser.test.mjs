@@ -231,6 +231,7 @@ test("touch paragraph swipes toggle assistance without floating controls or acci
     await swipe(15, -80);
     await expect(paragraph.locator('.paragraph-translation, .paragraph-romaji')).toHaveCount(0);
     await revealControls(page);
+    await page.getByRole('button', { name: 'More reader options', exact: true }).click();
     await page.getByRole('button', { name: 'Pen mode', exact: true }).click();
     await swipe(90);
     await expect(paragraph.locator('.paragraph-translation, .paragraph-romaji')).toHaveCount(0);
@@ -877,6 +878,207 @@ test('spreadsheet import validates rows and files and supports headerless TSV co
 });
 
 
+test('reading settings update the page live and persist themes, spacing, brightness and writing direction offline', async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    const page = await context.newPage(); page.setDefaultTimeout(15000);
+    await page.goto(base); await page.locator('.book-main').first().waitFor();
+    await navigate(page, 'Settings'); await page.getByText('Ready for offline reading on this device.', { exact: true }).waitFor();
+    await navigate(page, 'Reader'); await page.locator('.japanese-paragraph').first().waitFor();
+    await revealControls(page);
+    await page.getByRole('button', { name: 'Reading settings', exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: 'Reading settings' });
+    await expect(sheet.getByRole('tab', { name: 'Font', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(sheet.getByRole('slider', { name: 'Application brightness' })).toBeVisible();
+    const article = page.locator('.reader-article');
+    await sheet.getByRole('button', { name: 'Increase size' }).click();
+    await expect(page.locator('.japanese-paragraph').first()).toHaveCSS('font-size', '24px');
+    const available = sheet.getByRole('group', { name: 'Latin font' }).getByRole('button');
+    if (await available.count() > 1) {
+      const name = await available.nth(1).innerText();
+      await available.nth(1).click();
+      await expect(article).toHaveCSS('font-family', new RegExp(name.trim().split('\n').at(-1)));
+    }
+    await sheet.getByRole('button', { name: /^Spacing/ }).click();
+    await sheet.getByRole('button', { name: 'Increase word spacing' }).click();
+    await sheet.getByRole('button', { name: 'Increase character spacing' }).click();
+    await expect(page.locator('.japanese-paragraph').first()).toHaveCSS('word-spacing', '0.6px');
+    await expect(page.locator('.japanese-paragraph').first()).toHaveCSS('letter-spacing', '0.24px');
+    await sheet.getByRole('button', { name: 'Reset to default' }).click();
+    await expect(page.locator('.japanese-paragraph').first()).toHaveCSS('letter-spacing', /^(normal|0px)$/);
+    await expect(page.locator('.japanese-paragraph').first()).toHaveCSS('font-size', '24px');
+    await sheet.getByRole('button', { name: 'Back to settings tabs' }).click();
+    await sheet.getByRole('tab', { name: 'Layout' }).click();
+    await sheet.getByRole('button', { name: 'Mint', exact: true }).click();
+    await expect(article).toHaveCSS('background-color', 'rgb(196, 229, 218)');
+    await sheet.getByRole('checkbox', { name: 'Update Page Using System Theme' }).check();
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(article).toHaveCSS('background-color', 'rgb(0, 0, 0)');
+    await sheet.getByRole('button', { name: 'Sepia', exact: true }).click();
+    await expect(sheet.getByRole('checkbox', { name: 'Update Page Using System Theme' })).not.toBeChecked();
+    await sheet.getByRole('button', { name: 'Justified', exact: true }).click();
+    await expect(page.locator('.japanese-paragraph').first()).toHaveCSS('text-align', 'justify');
+    const count = await page.locator('.japanese-paragraph').count();
+    await sheet.getByRole('button', { name: 'Vertical', exact: true }).click();
+    await expect(article).toHaveCSS('writing-mode', 'vertical-rl');
+    await expect(page.locator('.japanese-paragraph')).toHaveCount(count);
+    const scrollable = await page.locator('.reader-viewport-vertical').evaluate((element) => element.scrollWidth > element.clientWidth);
+    assert.ok(scrollable, 'vertical columns fit in a horizontally scrollable reading area');
+    await sheet.getByRole('tab', { name: 'Themes' }).click();
+    await sheet.getByRole('button', { name: 'Save', exact: true }).click();
+    await sheet.getByRole('textbox', { name: 'Theme name' }).fill('Study at night');
+    await sheet.getByRole('button', { name: 'Save theme', exact: true }).click();
+    await sheet.getByRole('button', { name: /^Low Vision/ }).click();
+    await expect(article).toHaveCSS('background-color', 'rgb(0, 0, 0)');
+    await sheet.getByRole('button', { name: 'Study at night', exact: true }).click();
+    await expect(article).toHaveCSS('background-color', 'rgb(250, 240, 215)');
+    await sheet.getByRole('tab', { name: 'More' }).click();
+    await sheet.getByRole('button', { name: /^Reading Ruler/ }).click();
+    await sheet.getByRole('button', { name: 'Single line', exact: true }).click();
+    await expect(page.locator('.reading-ruler.vertical.single')).toBeVisible();
+    await sheet.getByRole('button', { name: 'Back to settings tabs' }).click();
+    await sheet.getByRole('button', { name: /^Reading Progress/ }).click();
+    await sheet.getByRole('button', { name: 'Percentage completed', exact: true }).click();
+    await sheet.getByRole('button', { name: 'Decrease application brightness' }).click();
+    await expect(article).toHaveCSS('filter', 'brightness(0.95)');
+    await page.screenshot({ path: `test-results/${engineName}-reading-settings.png` });
+    await sheet.getByRole('button', { name: 'Close Reading settings' }).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Reading settings', exact: true })).toBeFocused();
+    await expect.poll(async () => (await allSavedData(page)).settings[0].reading?.brightness).toBe(.95);
+    await context.setOffline(true); await page.reload(); await page.locator('.book-main').first().waitFor();
+    await navigate(page, 'Reader'); await expect(article).toHaveCSS('writing-mode', 'vertical-rl');
+    await expect(article).toHaveCSS('filter', 'brightness(0.95)');
+    await expect(page.locator('.reader-progress')).toBeVisible();
+    await expect(page.locator('.japanese-paragraph')).toHaveCount(count);
+  } finally { await context.close(); }
+});
+
+test('reader toolbar navigates chapters and search results and retains notebook bookmarks', async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage(); page.setDefaultTimeout(15000);
+    await page.goto(base); await page.locator('.book-main').first().waitFor();
+    await navigate(page, 'Reader'); await page.locator('.japanese-paragraph').first().waitFor();
+    await revealControls(page);
+    await page.getByRole('button', { name: 'Table of contents' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Article 1', exact: true }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Search document', exact: true }).click();
+    await page.getByRole('searchbox', { name: 'Search this document' }).fill('半導体');
+    const match = page.getByRole('dialog').locator('.reader-panel-row').last();
+    await expect(match).toBeVisible();
+    await match.click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Notebook', exact: true }).click();
+    await page.getByRole('button', { name: 'Bookmark this location', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Remove bookmark here', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape'); await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect.poll(async () => Object.values((await allSavedData(page)).settings[0].readingBookmarks ?? {}).flat().length).toBe(1);
+    await page.reload(); await page.locator('.book-main').first().waitFor();
+    await navigate(page, 'Reader'); await page.locator('.japanese-paragraph').first().waitFor(); await revealControls(page);
+    await page.getByRole('button', { name: 'Notebook', exact: true }).click();
+    await expect(page.getByRole('dialog').locator('.reader-panel-row')).toHaveCount(2);
+  } finally { await context.close(); }
+});
+
+test('a location near the end stays visible when changing writing direction and closing settings', async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    const page = await context.newPage(); page.setDefaultTimeout(15000);
+    await page.goto(base); await page.locator('.book-main').first().waitFor();
+    await page.getByRole('button', { name: 'Add Reading', exact: true }).click();
+    await page.getByLabel('Title', { exact: true }).fill('Writing direction anchors');
+    const paragraphs = Array.from({ length: 12 }, (_, i) => `${'日本の学校で本を読みました。'.repeat(6)}${i === 11 ? '最後の目印です。' : ''}`);
+    await page.getByRole('textbox', { name: 'Japanese text', exact: true }).fill(paragraphs.join('\n\n'));
+    await page.getByRole('button', { name: 'Add to Library', exact: true }).click();
+    const text = page.locator('.japanese-paragraph'); await expect(text).toHaveCount(12);
+    await revealControls(page);
+    await page.getByRole('button', { name: 'Search document', exact: true }).click();
+    await page.getByRole('searchbox', { name: 'Search this document' }).fill('最後の目印');
+    await page.getByRole('dialog').locator('.reader-panel-row').click();
+    await expect(text.last()).toBeInViewport();
+    const lastId = await text.last().evaluate((element) => element.closest('[data-paragraph-id]').dataset.paragraphId);
+    await expect.poll(async () => (await allSavedData(page)).readingPositions[0]?.paragraphId).toBe(lastId);
+    for (const direction of ['Vertical', 'Horizontal']) {
+      await page.getByRole('button', { name: 'Reading settings', exact: true }).click();
+      const sheet = page.getByRole('dialog', { name: 'Reading settings' });
+      await sheet.getByRole('tab', { name: 'Layout' }).click();
+      await sheet.getByRole('button', { name: direction, exact: true }).click();
+      await sheet.getByRole('button', { name: 'Close Reading settings' }).click();
+      await expect(sheet).toHaveCount(0);
+      await expect(text.last()).toBeInViewport();
+      await expect(text).toHaveCount(12);
+    }
+    assert.equal((await allSavedData(page)).readingPositions[0].paragraphId, lastId);
+    const setLayout = async (action) => {
+      await page.getByRole('button', { name: 'Reading settings', exact: true }).click();
+      const sheet = page.getByRole('dialog', { name: 'Reading settings' });
+      await sheet.getByRole('tab', { name: 'Layout' }).click();
+      await action(sheet);
+      await sheet.getByRole('button', { name: 'Close Reading settings' }).click();
+      await expect(sheet).toHaveCount(0);
+    };
+    await setLayout((sheet) => sheet.getByRole('switch', { name: 'Continuous Scrolling', exact: true }).uncheck());
+    await expect(text.last()).toContainText('最後の目印');
+    await expect(page.locator('.reader-page-controls')).toContainText(/Page \d+ of \d+/);
+    await page.getByRole('button', { name: 'Previous page', exact: true }).click();
+    await expect(text.last()).not.toContainText('最後の目印');
+    await page.getByRole('button', { name: 'Next page', exact: true }).click();
+    await expect(text.last()).toContainText('最後の目印');
+    const pageStartId = await text.first().evaluate((element) => element.closest('[data-paragraph-id]').dataset.paragraphId);
+    const pageStart = page.locator(`[data-paragraph-id="${pageStartId}"] .japanese-paragraph`);
+    await setLayout((sheet) => sheet.getByRole('button', { name: 'Vertical', exact: true }).click());
+    await expect(page.locator('.reader-page-controls')).toHaveCSS('flex-direction', 'row-reverse');
+    await expect(pageStart).toBeInViewport();
+    await setLayout((sheet) => sheet.getByRole('switch', { name: 'Continuous Scrolling', exact: true }).check());
+    await expect(text).toHaveCount(12);
+    await expect(pageStart).toBeInViewport();
+  } finally { await context.close(); }
+});
+
+test('study settings configure selected-text actions and narration follows reported boundaries', async () => {
+  const context = await browser.newContext();
+  try {
+    await context.addInitScript(() => {
+      Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: class { constructor(text) { this.text = text; } } });
+      Object.defineProperty(window, 'speechSynthesis', { value: {
+        getVoices: () => [{ lang: 'ja-JP', localService: true }],
+        speak: (request) => { window.testSpeech = request; }, cancel() {}, pause() {}, resume() {},
+      } });
+    });
+    const page = await context.newPage(); page.setDefaultTimeout(15000);
+    await page.goto(base); await page.locator('.book-main').first().waitFor(); await navigate(page, 'Reader');
+    await page.locator('.japanese-paragraph .reader-token').first().waitFor(); await revealControls(page);
+    await page.getByRole('button', { name: 'Reading settings', exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: 'Reading settings' });
+    await sheet.getByRole('tab', { name: 'More' }).click();
+    await sheet.getByRole('switch', { name: 'Assistive Reader', exact: true }).check();
+    await sheet.getByRole('switch', { name: 'Real-time Text Highlighting', exact: true }).check();
+    await sheet.getByRole('button', { name: /^Highlight Menu/ }).click();
+    await sheet.getByRole('switch', { name: 'Translate', exact: true }).uncheck();
+    await sheet.getByRole('button', { name: 'Close Reading settings' }).click();
+    await expect(sheet).toHaveCount(0);
+    await page.locator('.reader-audio').getByRole('button', { name: 'Read aloud' }).click();
+    assert.equal(await page.evaluate(() => window.testSpeech.lang), 'ja-JP');
+    await expect(page.locator('.reading-narrated')).toHaveCount(0);
+    await page.evaluate(() => window.testSpeech.onboundary({ charIndex: 1 }));
+    await expect(page.locator('.reading-narrated').first()).toBeVisible();
+    await page.locator('.reader-audio').getByRole('button', { name: 'Pause' }).click();
+    await expect(page.locator('.reader-audio').getByRole('button', { name: 'Resume' })).toBeVisible();
+    await page.locator('.reader-audio').getByRole('button', { name: 'Stop' }).click();
+    await expect(page.locator('.reading-narrated')).toHaveCount(0);
+    await page.locator('.japanese-paragraph .reader-token').first().evaluate((element) => {
+      const range = document.createRange(); range.selectNodeContents(element);
+      const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
+      element.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+    const lookup = page.locator('.lookup-popover');
+    await expect(lookup.getByRole('button', { name: 'Highlight', exact: true })).toBeVisible();
+    await expect(lookup.getByRole('button', { name: 'Translate', exact: true })).toHaveCount(0);
+  } finally { await context.close(); }
+});
+
 test('reading mode hides controls, reveals them on blank taps, and protects word lookup and pen tools', async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   try {
@@ -907,6 +1109,7 @@ test('reading mode hides controls, reveals them on blank taps, and protects word
     await expect(nav).toBeHidden();
     await page.keyboard.press('Escape');
     await expect(nav).toBeVisible();
+    await page.getByRole('button', { name: 'More reader options', exact: true }).click();
     await page.getByRole('button', { name: 'Pen mode', exact: true }).click();
     await scrollReadingPage(page, context, 80);
     await expect(page.locator('.pen-toolbar')).toBeVisible();

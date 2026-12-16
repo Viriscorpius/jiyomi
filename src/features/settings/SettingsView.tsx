@@ -69,7 +69,11 @@ export function SettingsView({
   }, [definitionDraft, selectedDocumentId]);
 
   const update = async (patch: Partial<ReaderSettings>) => {
-    await db.settings.put({ ...settings, ...patch, id: "reader" });
+    await db.transaction("rw", db.settings, async () => {
+      const latest = await db.settings.get("reader") ?? settings;
+      const reading = patch.theme ? { ...latest.reading, pageColor: undefined, systemTheme: false } : latest.reading;
+      await db.settings.put({ ...latest, ...patch, ...(reading ? { reading } : {}), id: "reader" });
+    });
     onChange();
   };
 
@@ -226,11 +230,11 @@ export function SettingsView({
           <div className="settings-grid">
             <label>
               Font size
-              <input type="range" min="17" max="34" value={settings.fontSize} onChange={(event) => update({ fontSize: Number(event.target.value) })} />
+              <input type="range" min="14" max="48" value={settings.fontSize} onChange={(event) => update({ fontSize: Number(event.target.value) })} />
             </label>
             <label>
               Line height
-              <input type="range" min="1.45" max="2.4" step="0.05" value={settings.lineHeight} onChange={(event) => update({ lineHeight: Number(event.target.value) })} />
+              <input type="range" min="1.2" max="2.8" step="0.05" value={settings.lineHeight} onChange={(event) => update({ lineHeight: Number(event.target.value) })} />
             </label>
             <label>
               Reading width
@@ -238,7 +242,7 @@ export function SettingsView({
             </label>
             <label>
               Paragraph spacing
-              <input type="range" min="0.8" max="2.4" step="0.1" value={settings.paragraphSpacing} onChange={(event) => update({ paragraphSpacing: Number(event.target.value) })} />
+              <input type="range" min="0.4" max="2.5" step="0.05" value={settings.paragraphSpacing} onChange={(event) => update({ paragraphSpacing: Number(event.target.value) })} />
             </label>
           </div>
 
