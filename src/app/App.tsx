@@ -39,6 +39,12 @@ export function App() {
   const settings = storedSettings ?? defaultSettings;
 
   useEffect(() => {
+    const dark = settings.theme === "dark";
+    document.documentElement.dataset.shellTheme = dark ? "dark" : "light";
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#17191c" : "#ffffff");
+  }, [settings.theme]);
+
+  useEffect(() => {
     let settled = false;
     const startupTimer = window.setTimeout(() => {
       if (!settled) setReady(true);

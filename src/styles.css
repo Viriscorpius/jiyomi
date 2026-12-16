@@ -1,7 +1,7 @@
 :root {
   color-scheme: light;
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  background: #eee7d9;
+  background: #ffffff;
   color: #29231d;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
@@ -9,6 +9,8 @@
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }
+
+:root[data-shell-theme="dark"] { background: #17191c; color-scheme: dark; }
 
 /* Library: a quiet shelf, with native modal sheets above the app shell. */
 .library-mode.app { background: #fff; }
@@ -160,6 +162,7 @@
 
 body {
   margin: 0;
+  background: inherit;
   min-width: 320px;
   min-height: 100vh;
 }
@@ -177,21 +180,21 @@ button {
 }
 
 .app {
+  --shell-bg: #ffffff;
   min-height: 100vh;
   min-height: 100dvh;
   padding-top: env(safe-area-inset-top, 0px);
   padding-left: env(safe-area-inset-left, 0px);
   padding-right: env(safe-area-inset-right, 0px);
-  background:
-    radial-gradient(circle at 18% 8%, rgba(255, 255, 255, 0.45), transparent 28rem),
-    linear-gradient(180deg, var(--app-bg), var(--app-bg-2));
+  background: var(--shell-bg);
   color: var(--ink);
   display: grid;
   grid-template-columns: 208px minmax(0, 1fr);
 }
 
 .app.theme-dark {
-  background: linear-gradient(180deg, var(--app-bg), var(--app-bg-2));
+  --shell-bg: #17191c;
+  background: var(--shell-bg);
 }
 
 .theme-paper,
@@ -288,7 +291,7 @@ button {
   min-height: 100vh;
   padding: 22px 14px;
   border-right: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.16);
+  background: var(--shell-bg);
   backdrop-filter: blur(16px);
   position: sticky;
   top: 0;
@@ -694,7 +697,7 @@ textarea {
   justify-content: space-between;
   align-items: center;
   padding: 16px clamp(14px, 3vw, 34px);
-  background: linear-gradient(180deg, var(--app-bg), rgba(255, 255, 255, 0));
+  background: var(--shell-bg);
   transition: opacity 0.2s ease;
 }
 
@@ -1682,7 +1685,7 @@ input[type="range"] { margin: 0; }
     padding: 8px max(8px, env(safe-area-inset-right, 0px)) calc(8px + env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px));
     border-right: 0;
     border-top: 1px solid var(--line);
-    background: color-mix(in srgb, var(--paper-strong) 92%, transparent);
+    background: var(--shell-bg);
   }
 
   .brand {
@@ -1918,7 +1921,7 @@ input[type="range"] { margin: 0; }
   width: 208px;
   z-index: 80;
   overflow-y: auto;
-  background: var(--paper-strong);
+  background: var(--shell-bg);
 }
 
 .shell-nav[hidden],
@@ -1932,7 +1935,7 @@ input[type="range"] { margin: 0; }
   left: calc(208px + env(safe-area-inset-left, 0px));
   right: env(safe-area-inset-right, 0px);
   z-index: 90;
-  background: var(--paper-strong);
+  background: var(--shell-bg);
   box-shadow: 0 4px 18px rgba(42, 32, 22, .1);
 }
 
