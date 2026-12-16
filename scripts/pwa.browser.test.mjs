@@ -299,6 +299,58 @@ test(`bulk parallel text on ${width}px touch PWA aligns, validates and persists 
 });
 }
 
+for (const [device, width, touch] of [['iphone', 390, true], ['android', 412, true], ['ipad', 768, true], ['pc', 1440, false]]) {
+test(`${device}: long article renders every saved paragraph through the final sentence, including after edit and offline reload`, async () => {
+  const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: touch, isMobile: touch });
+  try {
+    const page = await context.newPage(); page.setDefaultTimeout(20000);
+    await page.goto(base); await page.locator('.book-main').first().waitFor();
+    await navigate(page, 'Settings');
+    await page.getByText('Ready for offline reading on this device.', { exact: true }).waitFor();
+    await navigate(page, 'Library');
+    await page.getByRole('button', { name: 'Add Reading', exact: true }).first().click();
+    await page.getByLabel('Title', { exact: true }).fill('Complete long article');
+    const texts = Array.from({ length: 24 }, (_, index) => `第${index + 1}段落。${'今日は日本の学校で友達と一緒に本を読みました。'.repeat(6)}ここまで読めます。`);
+    await page.getByRole('textbox', { name: 'Japanese text', exact: true }).fill(texts.join('\n\n'));
+    // Explicit references preserve these exact paragraph boundaries.
+    await page.getByLabel('English text (optional)', { exact: true }).fill(texts.map((_, index) => `Paragraph ${index + 1}.`).join('\n\n'));
+    await page.getByRole('button', { name: 'Add to Library', exact: true }).click();
+    const rendered = page.locator('.japanese-paragraph');
+    await expect(rendered).toHaveCount(texts.length);
+    const assertFullText = async (expected) => {
+      await expect(rendered).toHaveCount(expected.length);
+      const actual = await rendered.allTextContents();
+      assert.deepEqual(actual.map((text) => text.replace(/\u2060/g, '')), expected);
+      await rendered.last().scrollIntoViewIfNeeded();
+      await expect(rendered.last()).toBeInViewport();
+      await noOverflow(page, `${device} complete article`);
+    };
+    await assertFullText(texts);
+    await navigate(page, 'Library');
+    await page.locator('.book-tile').filter({ hasText: 'Complete long article' }).getByRole('button', { name: 'Edit', exact: true }).click();
+    await expect(page.getByRole('textbox', { name: 'Japanese text', exact: true })).toHaveValue(texts.join('\n\n'));
+    texts.push('最後の追加段落です。この記事の終わりまで全部読めます。');
+    await page.getByRole('textbox', { name: 'Japanese text', exact: true }).fill(texts.join('\n\n'));
+    await page.getByLabel('English text (optional)', { exact: true }).fill(texts.map((_, index) => `Paragraph ${index + 1}.`).join('\n\n'));
+    await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
+    await assertFullText(texts);
+    const stored = await readImportedData(page);
+    const reading = stored.documents.find((document) => document.title === 'Complete long article');
+    assert.equal(stored.paragraphs.filter((paragraph) => paragraph.documentId === reading.id).length, texts.length);
+    await context.setOffline(true); await page.reload();
+    await page.locator('.book-main').filter({ hasText: 'Complete long article' }).click();
+    await navigate(page, 'Reader');
+    await assertFullText(texts);
+    await rendered.last().locator('.reader-token').first().click();
+    await expect(page.locator('.lookup-popover')).toBeVisible();
+    await expect.poll(async () => {
+      const data = await allSavedData(page);
+      return data.readingPositions.find((position) => position.documentId === reading.id)?.progress;
+    }).toBe(1);
+  } finally { await context.close(); }
+});
+}
+
 test("offline reload preserves a new reading and supports dictionary and vocabulary", async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   try {

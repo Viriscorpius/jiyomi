@@ -75,7 +75,7 @@ On touch screens, the paragraph assistance buttons are visually hidden. Swipe a 
 
 ## Distraction-free reading
 
-The reader opens with the top toolbar, navigation, page arrows, and progress controls hidden. Tap or click blank space in a margin or between paragraphs to show them; tap blank space again or resume scrolling to hide them. Controls appear as overlays without shifting the text, and desktop reading is centered without reserving a sidebar. Word taps and paragraph swipes keep their existing actions. Scrolling a lookup menu or using pen/note tools keeps those tools available.
+The reader shows the complete article in a continuous vertical scroll, including every saved paragraph. Text is not divided into hidden pages. The top toolbar, navigation, and progress display start hidden. Tap or click blank space in a margin or between paragraphs to show them; tap blank space again or resume scrolling to hide them. Controls appear as overlays without shifting the text, and desktop reading is centered without reserving a sidebar. Word taps and paragraph swipes keep their existing actions. Scrolling a lookup menu or using pen/note tools keeps those tools available.
 
 A brief first-use hint explains how to reveal controls. On a keyboard, **Escape** toggles the controls (or dismisses an open lookup/tool first), and **Tab** reveals them for navigation. Screen readers can activate **Show reading controls**. Library and Settings keep their normal navigation.
 

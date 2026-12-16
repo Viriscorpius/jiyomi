@@ -1,8 +1,6 @@
 import getStroke from "perfect-freehand";
 import {
   ArrowLeft,
-  ChevronLeft,
-  ChevronRight,
   Check,
   CircleOff,
   Eraser,
@@ -71,7 +69,7 @@ export function ReaderView({ controlsVisible, onControlsChange, documentId, refr
   const [activeParagraphId, setActiveParagraphId] = useState<string | null>(null);
   const [noteText, setNoteText] = useState("");
   const [showNoteComposer, setShowNoteComposer] = useState(false);
-  const [pageIndex, setPageIndex] = useState(0);
+  const [readingParagraphId, setReadingParagraphId] = useState<string | null>(null);
   const paragraphRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const assistanceTouch = useRef<{ id: number; x: number; y: number; started: number } | null>(null);
   const ignoreLookupUntil = useRef(0);
@@ -187,10 +185,6 @@ export function ReaderView({ controlsVisible, onControlsChange, documentId, refr
     };
   }, [documentId, refreshKey]);
 
-  const pages = useMemo(() => paginateParagraphs(paragraphs, settings.fontSize, settings.lineHeight, settings.readingWidth), [paragraphs, settings.fontSize, settings.lineHeight, settings.readingWidth]);
-  const pageCount = Math.max(pages.length, 1);
-  const safePageIndex = Math.min(pageIndex, pageCount - 1);
-  const visibleParagraphs = pages[safePageIndex] ?? [];
   const assistOpen = Boolean(translationParagraph || romajiParagraph);
   const titleParagraph = useMemo<Paragraph>(
     () => ({
@@ -204,25 +198,33 @@ export function ReaderView({ controlsVisible, onControlsChange, documentId, refr
   );
 
   useEffect(() => {
-    setPageIndex(0);
+    setReadingParagraphId(null);
     setLookup(null);
     setTranslationParagraph(null);
     setRomajiParagraph(null);
   }, [documentId]);
 
   useEffect(() => {
-    if (pageIndex >= pageCount) setPageIndex(pageCount - 1);
-  }, [pageCount, pageIndex]);
+    const visible = new Set<number>();
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        const index = paragraphs.findIndex((paragraph) => paragraph.id === (entry.target as HTMLElement).dataset.paragraphId);
+        if (entry.isIntersecting) visible.add(index); else visible.delete(index);
+      }
+      const index = Math.min(...visible);
+      if (paragraphs[index]) setReadingParagraphId(paragraphs[index].id);
+    }, { rootMargin: "0px 0px -45% 0px" });
+    for (const paragraph of paragraphs) {
+      const element = paragraphRefs.current[paragraph.id];
+      if (element) observer.observe(element);
+    }
+    return () => observer.disconnect();
+  }, [paragraphs]);
 
   useEffect(() => {
     if (!jump?.paragraphId) return;
     if (jump.paragraphId === titleParagraph.id) {
-      setPageIndex(0);
-      return;
-    }
-    const targetPageIndex = pages.findIndex((page) => page.some((paragraph) => paragraph.id === jump.paragraphId));
-    if (targetPageIndex >= 0 && targetPageIndex !== safePageIndex) {
-      setPageIndex(targetPageIndex);
+      window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
     const element = paragraphRefs.current[jump.paragraphId];
@@ -235,7 +237,7 @@ export function ReaderView({ controlsVisible, onControlsChange, documentId, refr
       }, 180);
       return () => window.clearTimeout(timer);
     }
-  }, [jump, pages, safePageIndex, titleParagraph.id]);
+  }, [jump, paragraphs, titleParagraph.id]);
 
   useEffect(() => {
     if (!lookup) return;
@@ -261,16 +263,15 @@ export function ReaderView({ controlsVisible, onControlsChange, documentId, refr
     };
   }, []);
 
-  const progress = useMemo(() => {
-    if (!pageCount) return 0;
-    return (safePageIndex + 1) / pageCount;
-  }, [pageCount, safePageIndex]);
+  const paragraphNumber = paragraphs.findIndex((paragraph) => paragraph.id === readingParagraphId) + 1;
+  const progress = paragraphs.length ? paragraphNumber / paragraphs.length : 0;
 
   const savePosition = async (paragraphId: string) => {
+    const index = paragraphs.findIndex((paragraph) => paragraph.id === paragraphId);
     await db.readingPositions.put({
       documentId,
       paragraphId,
-      progress,
+      progress: paragraphs.length ? (index + 1) / paragraphs.length : 0,
       updatedAt: new Date().toISOString(),
     });
     onChange();
@@ -470,13 +471,6 @@ export function ReaderView({ controlsVisible, onControlsChange, documentId, refr
     }
   };
 
-  const turnPage = (direction: number) => {
-    setLookup(null);
-    setTranslationParagraph(null);
-    setRomajiParagraph(null);
-    setPageIndex((index) => Math.max(0, Math.min(index + direction, pageCount - 1)));
-  };
-
   const pointerDown = (event: PointerEvent<HTMLDivElement>, paragraph: Paragraph) => {
     if (!penMode) return;
     const rect = event.currentTarget.getBoundingClientRect();
@@ -570,18 +564,6 @@ export function ReaderView({ controlsVisible, onControlsChange, documentId, refr
       )}
 
       <article className={assistOpen ? "reader-article assist-open" : "reader-article"} style={articleStyle}>
-        {pageCount > 1 && (
-          <>
-            <button className="page-turn page-turn-prev" title="Previous page" hidden={!controlsVisible} onClick={() => turnPage(-1)} disabled={safePageIndex === 0}>
-              <ChevronLeft size={22} />
-            </button>
-            <button className="page-turn page-turn-next" title="Next page" hidden={!controlsVisible} onClick={() => turnPage(1)} disabled={safePageIndex >= pageCount - 1}>
-              <ChevronRight size={22} />
-            </button>
-            <div className="page-count-indicator" hidden={!controlsVisible}>{safePageIndex + 1} / {pageCount}</div>
-          </>
-        )}
-        {safePageIndex === 0 && (
           <h1 className="reader-title" data-paragraph-id={titleParagraph.id}>
             {renderTokenRuns({
               annotations,
@@ -592,8 +574,7 @@ export function ReaderView({ controlsVisible, onControlsChange, documentId, refr
               tokens: titleTokens.length ? titleTokens : [{ surface: documentTitle, start: 0, end: documentTitle.length }],
             })}
           </h1>
-        )}
-        {visibleParagraphs.map((paragraph) => (
+        {paragraphs.map((paragraph) => (
           <div
             key={paragraph.id}
             data-paragraph-id={paragraph.id}
@@ -642,7 +623,7 @@ export function ReaderView({ controlsVisible, onControlsChange, documentId, refr
             />
           </div>
         ))}
-        <footer className="reader-progress" hidden={!controlsVisible}>{pageCount > 1 ? `Page ${safePageIndex + 1} of ${pageCount}` : "Article 1"} · {Math.round(progress * 100)}%</footer>
+        <footer className="reader-progress" hidden={!controlsVisible}>Paragraph {paragraphNumber} of {paragraphs.length} · {Math.round(progress * 100)}%</footer>
       </article>
 
       {lookup && (
@@ -966,34 +947,6 @@ function extractSentence(text: string, start: number) {
   const afterIndex = text.indexOf("。", start);
   const after = afterIndex >= 0 ? afterIndex + 1 : text.length;
   return text.slice(before, after);
-}
-
-function paginateParagraphs(paragraphs: Paragraph[], fontSize: number, lineHeight: number, readingWidth: number) {
-  const innerWidth = Math.max(300, readingWidth - 120);
-  const charactersPerLine = Math.max(14, Math.floor(innerWidth / fontSize));
-  const availableLines = 14;
-  const firstPageBudget = Math.max(220, charactersPerLine * availableLines);
-  const pageBudget = Math.max(220, charactersPerLine * availableLines);
-  const pages: Paragraph[][] = [];
-  let current: Paragraph[] = [];
-  let remaining = firstPageBudget;
-
-  for (const paragraph of paragraphs) {
-    const paragraphCost = Math.ceil(paragraph.text.length * 1.06) + 22;
-    const currentBudget = pages.length === 0 ? firstPageBudget : pageBudget;
-
-    if (current.length && paragraphCost > remaining) {
-      pages.push(current);
-      current = [];
-      remaining = pageBudget;
-    }
-
-    current.push(paragraph);
-    remaining -= Math.min(paragraphCost, currentBudget);
-  }
-
-  if (current.length) pages.push(current);
-  return pages;
 }
 
 function paragraphRomaji(tokens: Token[]) {
