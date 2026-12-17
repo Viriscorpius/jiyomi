@@ -770,91 +770,10 @@ textarea {
   min-height: min(760px, calc(100vh - 126px));
   margin: 12px auto 70px;
   padding: clamp(28px, 5vw, 64px);
-  background:
-    radial-gradient(ellipse at 18% 10%, rgba(255, 255, 247, calc(var(--paper-texture) * 0.18)), transparent 24rem),
-    radial-gradient(ellipse at 96% 96%, var(--paper-warm-shadow), transparent 20rem),
-    linear-gradient(180deg, rgba(255, 255, 255, calc(var(--paper-texture) * 0.08)), transparent 48%, rgba(104, 75, 38, calc(var(--paper-texture) * 0.05))),
-    var(--paper);
-  box-shadow: 0 30px 90px rgba(58, 42, 26, 0.16);
-  border-radius: 2px;
 }
 
 .reader-article.assist-open {
   min-height: 0;
-}
-
-.reader-article::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  opacity: calc(0.08 + var(--paper-texture) * 0.5);
-  background-image:
-    var(--paper-texture-image);
-  background-size: 720px 720px;
-  background-position: center top;
-  filter: contrast(0.96) saturate(0.82);
-  mix-blend-mode: multiply;
-}
-
-.reader-article::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  opacity: calc(var(--paper-texture) * 0.32);
-  background:
-    radial-gradient(ellipse at 12% 18%, rgba(255, 255, 255, 0.42), transparent 22rem),
-    radial-gradient(ellipse at 82% 74%, rgba(120, 84, 42, 0.12), transparent 20rem),
-    radial-gradient(ellipse at 50% 0%, transparent 48%, rgba(93, 64, 34, 0.16) 100%),
-    radial-gradient(ellipse at 0% 50%, transparent 58%, rgba(93, 64, 34, 0.13) 100%),
-    radial-gradient(ellipse at 100% 50%, transparent 58%, rgba(93, 64, 34, 0.11) 100%);
-}
-
-.theme-white .reader-article::before {
-  display: none;
-}
-
-.theme-dark .reader-article::before {
-  opacity: calc(var(--paper-texture) * 0.08);
-}
-
-.theme-dark .reader-article {
-  background: var(--paper);
-  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.28);
-}
-
-.theme-dark .reader-article::after {
-  display: none;
-}
-
-.theme-white .reader-article::after {
-  display: none;
-}
-
-.theme-old .reader-article::after {
-  opacity: calc(var(--paper-texture) * 0.38);
-}
-
-.theme-textured .reader-article::before,
-.theme-textured .reader-article::after {
-  display: none;
-}
-
-.theme-textured .reader-article {
-  background-color: #f4f2ea !important;
-  background-image:
-    url("./assets/paper-texture-reference-soft-white.png"),
-    linear-gradient(180deg, rgba(92, 83, 67, 0.05), rgba(255, 255, 250, 0.12)) !important;
-  background-position: center top, center !important;
-  background-repeat: repeat, no-repeat !important;
-  background-size: 560px auto, cover !important;
-  background-blend-mode: multiply, multiply !important;
-  box-shadow: 0 30px 90px rgba(58, 42, 26, 0.12);
 }
 
 .reader-article h1 {
@@ -1911,8 +1830,31 @@ input[type="range"] { margin: 0; }
 .library-backup button:disabled { opacity: .55; cursor: default; }
 
 .app.reading-mode {
+  --shell-bg: var(--reading-canvas, var(--reading-page, var(--paper)));
   grid-template-columns: minmax(0, 1fr);
   padding-bottom: 0;
+  position: relative;
+  isolation: isolate;
+}
+
+.app.reading-mode:not(.reader-solid-canvas, .theme-white)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--paper-texture-image) center top / 720px 720px repeat;
+  opacity: calc(var(--paper-texture) * 0.5);
+  mix-blend-mode: multiply;
+}
+
+.app.reading-mode.theme-dark:not(.reader-solid-canvas)::before {
+  opacity: calc(var(--paper-texture) * 0.08);
+}
+
+.app.reading-mode.theme-textured:not(.reader-solid-canvas)::before {
+  background-image: url("./assets/paper-texture-reference-soft-white.png");
+  background-size: 560px auto;
 }
 
 .reading-mode > .shell-nav {

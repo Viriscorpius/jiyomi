@@ -27,7 +27,7 @@ import { ContextJump } from "../../app/App";
 import { ReaderToolbar, ReaderPanel } from "./ReaderToolbar";
 import { ReadingSettingsSheet } from "./ReadingSettingsSheet";
 import { ReaderPanels } from "./ReaderPanels";
-import { effectivePageColor, pageColors, paginateParagraphs, speechAvailable, useSystemDark } from "./readingPreferences";
+import { effectivePageColor, paginateParagraphs, speechAvailable, useSystemDark } from "./readingPreferences";
 import { useReadingAudio } from "./useReadingAudio";
 import "./readerSettings.css";
 
@@ -41,6 +41,7 @@ interface ReaderViewProps {
   onBack: () => void;
   onChange: () => void;
   onSettingsChange: () => void;
+  onSettingsPreview: (patch: Partial<ReaderSettings>) => void;
   onEditParsing: (expression: string) => void;
   onEditDefinition: (expression: string) => void;
 }
@@ -59,9 +60,7 @@ interface LookupState {
   mode: "word" | "selection";
 }
 
-export function ReaderView({ controlsVisible, onControlsChange, documentId, refreshKey, settings: storedSettings, jump, onBack, onChange, onSettingsChange, onEditParsing, onEditDefinition }: ReaderViewProps) {
-  const [draft, setDraft] = useState<Partial<ReaderSettings>>({});
-  const settings = { ...storedSettings, ...draft };
+export function ReaderView({ controlsVisible, onControlsChange, documentId, refreshKey, settings, jump, onBack, onChange, onSettingsChange, onSettingsPreview, onEditParsing, onEditDefinition }: ReaderViewProps) {
   const options = settings.reading ?? {};
   const systemDark = useSystemDark();
   const pageColor = effectivePageColor(settings, systemDark);
@@ -169,11 +168,11 @@ export function ReaderView({ controlsVisible, onControlsChange, documentId, refr
       requestedAnchor.current = { paragraphId, offset };
       setPageAnchorId(paragraphId);
     }
-    setDraft((current) => ({ ...current, ...patch }));
+    onSettingsPreview(patch);
     setSettingsError("");
     void db.transaction("rw", db.settings, async () => {
       const latest = await db.settings.get("reader");
-      await db.settings.put({ ...(latest ?? storedSettings), ...patch });
+      await db.settings.put({ ...(latest ?? settings), ...patch });
     }).then(onSettingsChange).catch(() => setSettingsError("These settings could not be saved. Try changing the setting again."));
   };
 
@@ -194,7 +193,7 @@ export function ReaderView({ controlsVisible, onControlsChange, documentId, refr
     if (!anchor) return;
     layoutAnchor.current = undefined;
     restoreAnchor(anchor);
-  }, [draft]);
+  }, [settings]);
 
   const closeReadingSettings = () => {
     const anchor = locateAnchor();
@@ -692,7 +691,6 @@ export function ReaderView({ controlsVisible, onControlsChange, documentId, refr
     "--reader-line": settings.lineHeight,
     "--reader-width": `${settings.readingWidth}px`,
     "--paragraph-space": `${settings.paragraphSpacing}em`,
-    "--paper-texture": settings.paperTexture,
     "--reading-word-spacing": `${options.wordSpacing ?? 0}em`,
     "--reading-character-spacing": `${options.characterSpacing ?? 0}em`,
     "--reading-alignment": options.alignment === "justify" ? "justify" : "start",
@@ -700,8 +698,6 @@ export function ReaderView({ controlsVisible, onControlsChange, documentId, refr
     "--ruler-color": options.rulerColor ?? "#f0c94d",
     "--ruler-opacity": options.rulerOpacity ?? .25,
     "--ruler-size": `${options.rulerThickness ?? 32}px`,
-    "--reading-page": pageColor ? pageColors[pageColor].background : undefined,
-    "--reading-ink": pageColor ? pageColors[pageColor].ink : undefined,
     fontFamily: [options.latinFont, options.japaneseFont].filter(Boolean).map((font) => `"${font}"`).concat(settings.fontFamily).join(", "),
   } as React.CSSProperties;
 
@@ -769,7 +765,7 @@ export function ReaderView({ controlsVisible, onControlsChange, documentId, refr
       )}
 
       <div ref={viewport} className={`reader-viewport${vertical ? " reader-viewport-vertical" : ""}`} tabIndex={vertical ? 0 : undefined} role={vertical ? "region" : undefined} aria-label={vertical ? "Vertical reading area" : undefined}>
-      <article lang="ja" className={`reader-article${assistOpen ? " assist-open" : ""}${pageColor ? " reader-page-color" : ""}${options.margins && options.margins !== "standard" ? ` reader-margins-${options.margins}` : ""}`} style={articleStyle}>
+      <article lang="ja" className={`reader-article${assistOpen ? " assist-open" : ""}${options.margins && options.margins !== "standard" ? ` reader-margins-${options.margins}` : ""}`} style={articleStyle}>
           {(continuous || pageIndex === 0) && <h1 className="reader-title" data-paragraph-id={titleParagraph.id}>
             {renderTokenRuns({
               annotations,

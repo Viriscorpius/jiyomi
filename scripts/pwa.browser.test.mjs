@@ -891,6 +891,7 @@ test('reading settings update the page live and persist themes, spacing, brightn
     await expect(sheet.getByRole('tab', { name: 'Font', exact: true })).toHaveAttribute('aria-selected', 'true');
     await expect(sheet.getByRole('slider', { name: 'Application brightness' })).toBeVisible();
     const article = page.locator('.reader-article');
+    const canvas = page.locator('.app.reading-mode');
     await sheet.getByRole('button', { name: 'Increase size' }).click();
     await expect(page.locator('.japanese-paragraph').first()).toHaveCSS('font-size', '24px');
     const available = sheet.getByRole('group', { name: 'Latin font' }).getByRole('button');
@@ -910,10 +911,14 @@ test('reading settings update the page live and persist themes, spacing, brightn
     await sheet.getByRole('button', { name: 'Back to settings tabs' }).click();
     await sheet.getByRole('tab', { name: 'Layout' }).click();
     await sheet.getByRole('button', { name: 'Mint', exact: true }).click();
-    await expect(article).toHaveCSS('background-color', 'rgb(196, 229, 218)');
+    await expect(canvas).toHaveCSS('background-color', 'rgb(196, 229, 218)');
+    await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(196, 229, 218)');
+    await expect(page.locator('.shell-nav')).toHaveCSS('background-color', 'rgb(196, 229, 218)');
+    await expect(article).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(article).toHaveCSS('box-shadow', 'none');
     await sheet.getByRole('checkbox', { name: 'Update Page Using System Theme' }).check();
     await page.emulateMedia({ colorScheme: 'dark' });
-    await expect(article).toHaveCSS('background-color', 'rgb(0, 0, 0)');
+    await expect(canvas).toHaveCSS('background-color', 'rgb(0, 0, 0)');
     await sheet.getByRole('button', { name: 'Sepia', exact: true }).click();
     await expect(sheet.getByRole('checkbox', { name: 'Update Page Using System Theme' })).not.toBeChecked();
     await sheet.getByRole('button', { name: 'Justified', exact: true }).click();
@@ -929,9 +934,9 @@ test('reading settings update the page live and persist themes, spacing, brightn
     await sheet.getByRole('textbox', { name: 'Theme name' }).fill('Study at night');
     await sheet.getByRole('button', { name: 'Save theme', exact: true }).click();
     await sheet.getByRole('button', { name: /^Low Vision/ }).click();
-    await expect(article).toHaveCSS('background-color', 'rgb(0, 0, 0)');
+    await expect(canvas).toHaveCSS('background-color', 'rgb(0, 0, 0)');
     await sheet.getByRole('button', { name: 'Study at night', exact: true }).click();
-    await expect(article).toHaveCSS('background-color', 'rgb(250, 240, 215)');
+    await expect(canvas).toHaveCSS('background-color', 'rgb(250, 240, 215)');
     await sheet.getByRole('tab', { name: 'More' }).click();
     await sheet.getByRole('button', { name: /^Reading Ruler/ }).click();
     await sheet.getByRole('button', { name: 'Single line', exact: true }).click();

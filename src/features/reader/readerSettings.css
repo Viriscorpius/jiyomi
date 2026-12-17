@@ -27,8 +27,6 @@
   top: calc(88px + env(safe-area-inset-top, 0px));
 }
 .reading-mode .reader-article { filter: brightness(var(--reading-brightness, 1)); }
-.reading-mode .reader-article.reader-page-color { background: var(--reading-page) !important; color: var(--reading-ink); --ink: var(--reading-ink); }
-.reader-page-color::before, .reader-page-color::after { display: none; }
 .reader-article .japanese-paragraph { text-align: var(--reading-alignment); text-justify: auto; word-spacing: var(--reading-word-spacing); letter-spacing: var(--reading-character-spacing); }
 .reader-article .paragraph-romaji, .reader-article .paragraph-translation { word-spacing: var(--reading-word-spacing); letter-spacing: var(--reading-character-spacing); }
 .reading-mode .reader-article.reader-margins-narrow { padding-inline: clamp(10px, 2.5vw, 32px); }

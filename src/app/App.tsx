@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { BookOpen, Highlighter, Library, ListPlus, NotebookPen, PenLine, Settings, Sparkles } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { db, deleteReadingDocument, initializeDatabase, uid } from "../db/database";
 import { sampleDocument } from "../db/sampleData";
 import { AddReading } from "../features/library/AddReading";
@@ -14,7 +14,7 @@ import { SettingsView } from "../features/settings/SettingsView";
 import { useAsyncValue } from "../hooks/useLiveQuery";
 import { ReaderSettings } from "../types/domain";
 import { defaultSettings } from "../db/sampleData";
-import { effectivePageColor, useSystemDark } from "../features/reader/readingPreferences";
+import { effectivePageColor, pageColors, useSystemDark } from "../features/reader/readingPreferences";
 
 export type Screen = "library" | "add" | "import" | "edit" | "reader" | "vocabulary" | "flashcards" | "annotations" | "settings";
 
@@ -37,17 +37,34 @@ export function App() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [startupError, setStartupError] = useState<string | null>(null);
   const [settingsRevision, setSettingsRevision] = useState(0);
+  const [readerPreview, setReaderPreview] = useState<Partial<ReaderSettings>>();
+  const appRef = useRef<HTMLDivElement>(null);
   const storedSettings = useAsyncValue<ReaderSettings | undefined>(() => db.settings.get("reader"), undefined, [refreshKey, settingsRevision, ready]);
-  const settings = storedSettings ?? defaultSettings;
+  const reading = screen === "reader";
+  const settings = reading && readerPreview ? { ...(storedSettings ?? defaultSettings), ...readerPreview } : storedSettings ?? defaultSettings;
   const systemDark = useSystemDark();
-  const pageColor = screen === "reader" ? effectivePageColor(settings, systemDark) : undefined;
+  const pageColor = reading ? effectivePageColor(settings, systemDark) : undefined;
   const visualTheme = pageColor ? pageColor === "black" ? "dark" : "white" : settings.theme === "paper" || settings.theme === "sepia" ? "old" : settings.theme;
+  const brightness = settings.reading?.brightness ?? 1;
+  const readerStyle = reading ? {
+    "--reading-page": pageColor ? pageColors[pageColor].background : undefined,
+    "--ink": pageColor ? pageColors[pageColor].ink : undefined,
+    "--paper-texture": settings.paperTexture,
+    "--reading-canvas": brightness < 1 ? `color-mix(in srgb, var(--reading-page, var(--paper)) ${brightness * 100}%, black)` : undefined,
+  } as CSSProperties : undefined;
+
+  useLayoutEffect(() => {
+    const dark = visualTheme === "dark";
+    const root = document.documentElement;
+    root.dataset.shellTheme = dark ? "dark" : "light";
+    const surface = reading && appRef.current ? getComputedStyle(appRef.current).backgroundColor : "";
+    root.style.backgroundColor = surface;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", surface || (dark ? "#17191c" : "#ffffff"));
+  }, [ready, reading, visualTheme, pageColor, brightness]);
 
   useEffect(() => {
-    const dark = visualTheme === "dark";
-    document.documentElement.dataset.shellTheme = dark ? "dark" : "light";
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#17191c" : "#ffffff");
-  }, [visualTheme]);
+    if (!reading) setReaderPreview(undefined);
+  }, [reading]);
 
   useEffect(() => {
     let settled = false;
@@ -129,7 +146,7 @@ export function App() {
   }
 
   return (
-    <div className={`app theme-${visualTheme}${screen === "library" ? " library-mode" : ""}${screen === "reader" ? ` reading-mode reading-controls-${readerControlsVisible ? "visible" : "hidden"}` : ""}`}>
+    <div ref={appRef} style={readerStyle} className={`app theme-${visualTheme}${screen === "library" ? " library-mode" : ""}${reading ? ` reading-mode reading-controls-${readerControlsVisible ? "visible" : "hidden"}${pageColor ? " reader-solid-canvas" : ""}` : ""}`}>
       <nav className="shell-nav" aria-label="Primary" hidden={screen === "reader" && !readerControlsVisible}>
         <button className="brand" onClick={() => setScreen("library")}>
           <NotebookPen size={22} />
@@ -221,6 +238,7 @@ export function App() {
               onBack={() => setScreen("library")}
               onChange={invalidate}
               onSettingsChange={() => setSettingsRevision((value) => value + 1)}
+              onSettingsPreview={(patch) => setReaderPreview((current) => ({ ...current, ...patch }))}
               onEditParsing={(expression) => {
                 setParsingDraft(expression);
                 setDefinitionDraft("");
