@@ -13,7 +13,7 @@ export function VocabularyView({ documentId, refreshKey, onViewContext }: { docu
     [documentId, refreshKey],
   );
   const filtered = useMemo(
-    () => vocabulary.filter((item) => [item.expression, item.reading, item.selectedMeaning].join(" ").toLowerCase().includes(query.toLowerCase())),
+    () => vocabulary.filter((item) => [item.expression, item.reading, item.romaji, item.selectedMeaning, item.studyNote].join(" ").toLowerCase().includes(query.toLowerCase())),
     [query, vocabulary],
   );
 
@@ -37,6 +37,8 @@ export function VocabularyView({ documentId, refreshKey, onViewContext }: { docu
               <p>{item.reading} · {item.romaji}</p>
               <p>{item.dictionaryMeanings?.join("; ")}</p>
               <blockquote>{item.sourceSentence}</blockquote>
+              {item.sourceSentenceTranslation && <p>{item.sourceSentenceTranslation}</p>}
+              {item.studyNote && <p>{item.studyNote}</p>}
             </div>
             {item.documentId && (
               <button

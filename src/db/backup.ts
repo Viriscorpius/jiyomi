@@ -59,7 +59,7 @@ export function parseLibraryBackup(json: string): LibraryBackup {
       if (!record(row) || typeof row[key] !== "string" || !row[key] || ids.has(row[key] as string)) throw new Error(`Invalid or duplicate record in ${name}.`);
       ids.add(row[key] as string);
       if (textFields[name].some((field) => typeof row[field] !== "string") || numericFields[name]?.some((field) => typeof row[field] !== "number" || !Number.isFinite(row[field]))) throw new Error(`Invalid record values in ${name}.`);
-      for (const field of ["referenceTranslation", "referenceRomaji", "note", "reading", "romaji", "sourceSentence", "selectedMeaning", "contextualMeaning"]) {
+      for (const field of ["referenceTranslation", "referenceRomaji", "note", "reading", "romaji", "sourceSentence", "sourceSentenceTranslation", "sourceSentenceRomaji", "studyNote", "selectedMeaning", "contextualMeaning"]) {
         if (row[field] != null && typeof row[field] !== "string") throw new Error(`Invalid text in ${name}.`);
       }
       for (const field of ["meanings", "dictionaryMeanings", "parts"]) {
@@ -73,6 +73,8 @@ export function parseLibraryBackup(json: string): LibraryBackup {
       if (name === "settings") validateReadingPreferences(row);
       if (name === "readingPositions" && row.characterOffset != null && (typeof row.characterOffset !== "number" || !Number.isInteger(row.characterOffset) || row.characterOffset < 0)) throw new Error("Invalid reading location.");
       if (name === "documents" && row.series != null && typeof row.series !== "string") throw new Error("Invalid series name.");
+      if (name === "documents" && row.studyImportId != null && (typeof row.studyImportId !== "string" || !/^[a-f0-9]{64}$/.test(row.studyImportId))) throw new Error("Invalid study import reference.");
+      if (name === "vocabulary" && row.itemType != null && row.itemType !== "word" && row.itemType !== "phrase") throw new Error("Invalid vocabulary item type.");
     }
     tables[name] = rows;
   }

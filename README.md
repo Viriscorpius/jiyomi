@@ -99,6 +99,18 @@ In **Library → Add Reading** (or **Edit**), paste the full Japanese, English, 
 
 Open **Review and correct paragraphs** to check and adjust the references before saving. If paragraph or sentence counts cannot be aligned, saving is disabled with an explanation; add matching blank-line breaks in the supplied versions. Changes to the bulk fields rebuild the preview and replace its paragraph corrections. Everything runs locally.
 
+## Import an AI study file
+
+In **Library → Import study file**, download the external AI prompt. Paste that prompt and a Japanese article into your preferred AI. Save its completed UTF-8 JSON as `jiyomi-study.json`, choose that file in Jiyomi, review the preview, and choose **Import study file**. If the AI supplies JSON text, **Paste JSON instead** accepts the complete response.
+
+The file brings in Japanese, paragraph-aligned English and Romaji, and vocabulary and phrase flashcards together. Each card includes a kana reading, Romaji, contextual meaning, original source sentence, sentence translation, sentence Romaji and optional usage note. Cards are immediately available in **Flashcards** and **Vocabulary**, with **View in Context** linked to the correct article location. The downloadable original example demonstrates the file format.
+
+The file format is `jiyomi-study`, version `1`, with an `articles` array. See `public/jiyomi-ai-import-prompt.txt` and `public/jiyomi-study-example.json` for the full contract. Import validates all text fields, paragraph references and exact source-sentence/expression matches before saving. Imports are transactional. Reimporting an identical article opens its existing copy and retains its study progress. Modified study content imports as a new article. The limits are 10 MB, 100 articles, 10,000 paragraphs and 10,000 cards per file.
+
+Import the same file on each device for the same study material. A full-library backup transfers progress, notes and other study data between installations. Libraries and progress are stored locally on each device. Once the app is ready for offline reading, study-file import and the bundled prompt/example also work offline. Review AI-generated translations and readings before studying.
+
+Run `node --test scripts/study-package.test.mjs` to validate the examples and file contract. Browser tests cover preview, atomic imports, retry safety, cards, context links and offline use across phone, tablet and PC layouts.
+
 ## Import readings from a spreadsheet
 
 In **Library → Import spreadsheet**, choose an `.xlsx`, `.csv`, or `.tsv` file. Select a worksheet for an Excel workbook, check the column selections, review the preview, and click **Import readings**. **Download CSV template** supplies sample headings and rows you can open in Excel, Numbers, or Google Sheets. For Google Sheets, download the sheet as Excel or CSV first. Save older `.xls` files as `.xlsx` before importing.

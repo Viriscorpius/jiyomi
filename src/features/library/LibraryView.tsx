@@ -1,4 +1,4 @@
-import { ArrowDownUp, ArrowLeft, BookOpen, Check, CheckCircle2, FileSpreadsheet, Folder, FolderPlus, Grid2X2, List, Pencil, Plus, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { ArrowDownUp, ArrowLeft, BookOpen, Check, CheckCircle2, FileJson, FileSpreadsheet, Folder, FolderPlus, Grid2X2, List, Pencil, Plus, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import { db, uid } from "../../db/database";
 import { useAsyncValue } from "../../hooks/useLiveQuery";
@@ -14,6 +14,7 @@ interface LibraryViewProps {
   onOpen: (documentId: string) => void;
   onAdd: () => void;
   onImport: () => void;
+  onStudyImport: () => void;
   onEdit: (documentId: string) => void;
   onDelete: (document: ReadingDocument) => void;
   refreshKey: number;
@@ -22,7 +23,7 @@ const typeNames = { book: "Books", article: "Articles", essay: "Essays", pasted:
 const statusNames = { "not-started": "Not Started", "in-progress": "In Progress", completed: "Completed" };
 const toggle = <T,>(items: T[], value: T) => items.includes(value) ? items.filter((item) => item !== value) : [...items, value];
 
-export function LibraryView({ activeDocumentId, settings, settingsReady, onChange, onOpen, onAdd, onImport, onEdit, onDelete, refreshKey }: LibraryViewProps) {
+export function LibraryView({ activeDocumentId, settings, settingsReady, onChange, onOpen, onAdd, onImport, onStudyImport, onEdit, onDelete, refreshKey }: LibraryViewProps) {
   const documents = useAsyncValue(() => db.documents.toArray(), [], [refreshKey]);
   const positions = useAsyncValue(() => db.readingPositions.toArray(), [], [refreshKey]);
   const vocabulary = useAsyncValue(() => db.vocabulary.toArray(), [], [refreshKey]);
@@ -94,7 +95,7 @@ export function LibraryView({ activeDocumentId, settings, settingsReady, onChang
     </header>
     <div className="library-content">
       <div className="library-actions"><div className="library-result" aria-live="polite">{showCollections ? `${collectionTiles.length} collections` : `${visible.length} ${visible.length === 1 ? "reading" : "readings"}`}{filterCount > 0 && <button onClick={clearFilters}>Clear filters</button>}</div>
-        <div><button className="ghost-button" onClick={onImport}><FileSpreadsheet size={17} /><span>Import spreadsheet</span></button><button className="primary-action" onClick={onAdd}><Plus size={18} />Add Reading</button></div>
+        <div><button className="ghost-button" onClick={onStudyImport}><FileJson size={17} /><span>Import study file</span></button><button className="ghost-button" onClick={onImport}><FileSpreadsheet size={17} /><span>Import spreadsheet</span></button><button className="primary-action" onClick={onAdd}><Plus size={18} />Add Reading</button></div>
       </div>
       {error && <p role="alert">{error}</p>}
       {selectedCollection && <div className="library-collection-heading"><button className="ghost-button" onClick={() => setSelectedCollectionId(undefined)}><ArrowLeft size={18} />Collections</button><h2>{selectedCollection.name}</h2><button className="library-icon" aria-label={`Edit collection ${selectedCollection.name}`} onClick={(event) => openCollectionEditor(selectedCollection, event.currentTarget)}><Pencil size={19} /></button></div>}

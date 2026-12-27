@@ -7,6 +7,7 @@ export interface ReadingDocument {
   author?: string;
   source?: string;
   series?: string;
+  studyImportId?: string;
   type: "article" | "essay" | "book" | "pasted";
   createdAt: string;
   updatedAt: string;
@@ -72,6 +73,10 @@ export interface VocabularyItem {
   contextualMeaning?: string;
   partOfSpeech?: string;
   sourceSentence?: string;
+  sourceSentenceTranslation?: string;
+  sourceSentenceRomaji?: string;
+  studyNote?: string;
+  itemType?: "word" | "phrase";
   documentId?: string;
   chapterId?: string;
   paragraphId?: string;

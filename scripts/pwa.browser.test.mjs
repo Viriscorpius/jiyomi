@@ -48,6 +48,7 @@ async function noOverflow(page, label) {
 async function revealControls(page) {
   if (await page.locator('.app.reading-mode').count()) {
     await page.locator('.reader-shell').waitFor();
+    await page.locator('.japanese-paragraph').first().waitFor();
     if (await page.getByRole('navigation').isVisible()) return;
     await page.keyboard.press('Tab');
     await expect(page.getByRole('navigation')).toBeVisible();
@@ -877,6 +878,142 @@ test('spreadsheet import validates rows and files and supports headerless TSV co
   } finally { await context.close(); }
 });
 
+
+for (const [device, width, touch] of [['pc', 1440, false], ['iphone', 390, true], ['ipad', 768, true], ['android', 412, true]]) {
+test(`${device}: study file imports complete texts and vocabulary plus phrase cards offline with stable context links`, async () => {
+  const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: touch, isMobile: touch });
+  try {
+    const page = await context.newPage(); page.setDefaultTimeout(15000);
+    const file = JSON.parse(await readFile(new URL('../public/jiyomi-study-example.json', import.meta.url), 'utf8'));
+    const article = file.articles[0];
+    await page.goto(base); await page.locator('.book-main').first().waitFor();
+    await navigate(page, 'Settings'); await page.getByText('Ready for offline reading on this device.', { exact: true }).waitFor();
+    await context.setOffline(true); await navigate(page, 'Library');
+    const original = await allSavedData(page);
+    await page.getByRole('button', { name: 'Import study file', exact: true }).click();
+    const downloadEvent = page.waitForEvent('download');
+    await page.getByRole('link', { name: 'Download AI prompt', exact: true }).click();
+    const download = await downloadEvent;
+    assert.match(await readFile(await download.path(), 'utf8'), /JAPANESE ARTICLE FOLLOWS/);
+    const upload = () => page.getByLabel('Study file', { exact: true }).setInputFiles({ name: 'study.jiyomi.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) });
+    await upload();
+    await expect(page.getByRole('status')).toContainText('1 article · 2 paragraphs · 2 vocabulary cards · 2 phrase cards');
+    assert.deepEqual(await allSavedData(page), original, 'preview must not save data');
+    await noOverflow(page, `${device} study preview`);
+    await page.getByRole('button', { name: 'Import study file', exact: true }).click();
+    await expect(page.locator('.reader-title')).toHaveText(article.title);
+    const paragraphs = page.locator('.japanese-paragraph');
+    await expect(paragraphs).toHaveCount(2);
+    assert.deepEqual((await paragraphs.allTextContents()).map((text) => text.replace(/\u2060/g, '')), article.paragraphs.map((p) => p.japanese));
+    const saved = await allSavedData(page);
+    const document = saved.documents.find((row) => row.title === article.title);
+    assert.ok(document.studyImportId);
+    assert.equal(saved.documents.length, original.documents.length + 1);
+    const rows = saved.paragraphs.filter((row) => row.documentId === document.id).sort((a, b) => a.order - b.order);
+    assert.deepEqual(rows.map((row) => row.referenceTranslation), article.paragraphs.map((row) => row.english));
+    assert.deepEqual(rows.map((row) => row.referenceRomaji), article.paragraphs.map((row) => row.romaji));
+    const cards = saved.vocabulary.filter((card) => card.documentId === document.id);
+    assert.equal(cards.length, 4);
+    for (const card of cards) {
+      const source = rows.find((row) => row.id === card.paragraphId);
+      assert.equal(source.text.slice(card.characterStart, card.characterEnd), card.expression);
+      assert.equal(card.deckId, `deck-${document.id}`);
+    }
+    await navigate(page, 'Flashcards');
+    const expressions = new Set();
+    for (let i = 0; i < 4; i++) {
+      const expression = await page.locator('.flashcard > span').textContent();
+      expressions.add(expression);
+      const input = article.flashcards.find((card) => card.expression === expression);
+      assert.ok(input);
+      await page.locator('.flashcard').click();
+      await expect(page.locator('.flashcard-answer')).toContainText(input.meaning);
+      await expect(page.locator('.flashcard-answer')).toContainText(input.reading);
+      await expect(page.locator('.flashcard-answer')).toContainText(input.sentenceEnglish);
+      if (input.note) await expect(page.locator('.flashcard-answer')).toContainText(input.note);
+      await noOverflow(page, `${device} imported flashcard`);
+      await page.getByRole('button', { name: 'Next', exact: true }).click();
+    }
+    assert.equal(expressions.size, 4);
+    const expression = await page.locator('.flashcard > span').textContent();
+    await page.getByRole('button', { name: 'View in Context', exact: true }).click();
+    await expect(page.locator('.context-target').first()).toBeVisible();
+    await expect(page.locator('.reader-title')).toHaveText(article.title);
+    const card = cards.find((card) => card.expression === expression);
+    await expect(page.locator(`[data-paragraph-id="${card.paragraphId}"] .japanese-paragraph`)).toContainText(expression);
+    await navigate(page, 'Vocabulary'); await expect(page.locator('.vocab-row')).toHaveCount(4);
+    await page.reload(); await page.locator('.book-main').filter({ hasText: article.title }).click();
+    await navigate(page, 'Flashcards'); await expect(page.locator('.flashcard')).toBeVisible();
+    if (device === 'pc') {
+      await page.evaluate(async (id) => {
+        const db = await new Promise((resolve) => { const r = indexedDB.open('yomi-reader-v1'); r.onsuccess = () => resolve(r.result); });
+        const stored = await new Promise((resolve) => { const r = db.transaction('vocabulary').objectStore('vocabulary').get(id); r.onsuccess = () => resolve(r.result); });
+        const tx = db.transaction('vocabulary', 'readwrite'); tx.objectStore('vocabulary').put({ ...stored, reviewCount: 5, correctCount: 4, incorrectCount: 1 });
+        await new Promise((resolve) => { tx.oncomplete = resolve; }); db.close();
+      }, cards[0].id);
+      const beforeRetry = await allSavedData(page);
+      await navigate(page, 'Library'); await page.getByRole('button', { name: 'Import study file', exact: true }).click();
+      await upload(); await page.getByRole('button', { name: 'Import study file', exact: true }).click();
+      await page.locator('.japanese-paragraph').first().waitFor();
+      assert.deepEqual(await allSavedData(page), beforeRetry, 'reimport keeps existing readings, progress, cards and reviews');
+      await navigate(page, 'Settings');
+      const backupEvent = page.waitForEvent('download');
+      await page.getByRole('button', { name: 'Download backup', exact: true }).click();
+      const backupDownload = await backupEvent;
+      const backup = await readFile(await backupDownload.path(), 'utf8');
+      const destination = await browser.newContext();
+      try {
+        const other = await destination.newPage(); other.setDefaultTimeout(15000);
+        await other.goto(base); await other.locator('.book-main').first().waitFor();
+        await navigate(other, 'Settings');
+        await other.getByLabel('Backup file', { exact: true }).setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(backup) });
+        await other.getByRole('checkbox', { name: 'Use this backup’s versions of matching items' }).check();
+        await other.getByRole('button', { name: 'Restore backup', exact: true }).click();
+        await other.getByText('Backup restored. Your readings, progress, and study data are available on this device.', { exact: true }).waitFor();
+        const restored = await allSavedData(other);
+        assert.deepEqual(restored.vocabulary, JSON.parse(JSON.stringify(beforeRetry.vocabulary)));
+        assert.deepEqual(restored.documents.find((row) => row.id === document.id), JSON.parse(JSON.stringify(document)));
+      } finally { await destination.close(); }
+    }
+  } finally { await context.close(); }
+});
+}
+
+test('study import rejects broken references and rolls back a storage failure before a successful retry', async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage(); page.setDefaultTimeout(15000);
+    await page.goto(base); await page.locator('.book-main').first().waitFor();
+    const original = await allSavedData(page);
+    const file = JSON.parse(await readFile(new URL('../public/jiyomi-study-example.json', import.meta.url), 'utf8'));
+    await page.getByRole('button', { name: 'Import study file', exact: true }).click();
+    const upload = (input) => page.getByLabel('Study file', { exact: true }).setInputFiles({ name: 'study.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(input)) });
+    const bad = structuredClone(file); bad.articles[0].flashcards[0].paragraphId = 'absent';
+    await upload(bad); await expect(page.getByRole('alert')).toContainText('does not exist');
+    await expect(page.getByRole('button', { name: 'Import study file', exact: true })).toBeDisabled();
+    assert.deepEqual(await allSavedData(page), original);
+    await page.getByText('Paste JSON instead', { exact: true }).click();
+    await page.getByLabel('Study JSON', { exact: true }).fill('```json\n' + JSON.stringify(file) + '\n```');
+    await page.getByRole('button', { name: 'Preview pasted JSON', exact: true }).click();
+    await page.evaluate(() => {
+      const add = IDBObjectStore.prototype.add;
+      window.rejectStudyCards = true;
+      IDBObjectStore.prototype.add = function(value, ...args) {
+        if (this.name === 'vocabulary' && value.itemType && window.rejectStudyCards) throw new DOMException('Simulated study-card write failure', 'DataError');
+        return add.call(this, value, ...args);
+      };
+    });
+    await page.getByRole('button', { name: 'Import study file', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('Import failed');
+    assert.deepEqual(await allSavedData(page), original, 'failed card writes roll back article, paragraphs and deck too');
+    await page.evaluate(() => { window.rejectStudyCards = false; });
+    await page.getByRole('button', { name: 'Import study file', exact: true }).click();
+    await expect(page.locator('.reader-title')).toHaveText(file.articles[0].title);
+    const saved = await allSavedData(page);
+    assert.equal(saved.documents.length, original.documents.length + 1);
+    assert.equal(saved.vocabulary.length, original.vocabulary.length + 4);
+  } finally { await context.close(); }
+});
 
 test('reading settings update the page live and persist themes, spacing, brightness and writing direction offline', async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });

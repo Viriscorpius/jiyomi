@@ -5,6 +5,7 @@ import { db, deleteReadingDocument, initializeDatabase, uid } from "../db/databa
 import { sampleDocument } from "../db/sampleData";
 import { AddReading } from "../features/library/AddReading";
 import { ImportSpreadsheet } from "../features/library/ImportSpreadsheet";
+import { ImportStudy } from "../features/library/ImportStudy";
 import { LibraryView } from "../features/library/LibraryView";
 import { ReaderView } from "../features/reader/ReaderView";
 import { VocabularyView } from "../features/vocabulary/VocabularyView";
@@ -16,7 +17,7 @@ import { ReaderSettings } from "../types/domain";
 import { defaultSettings } from "../db/sampleData";
 import { effectivePageColor, pageColors, useSystemDark } from "../features/reader/readingPreferences";
 
-export type Screen = "library" | "add" | "import" | "edit" | "reader" | "vocabulary" | "flashcards" | "annotations" | "settings";
+export type Screen = "library" | "add" | "import" | "import-study" | "edit" | "reader" | "vocabulary" | "flashcards" | "annotations" | "settings";
 
 export interface ContextJump {
   documentId: string;
@@ -196,6 +197,7 @@ export function App() {
               onOpen={(id) => openReader(id)}
               onAdd={() => setScreen("add")}
               onImport={() => setScreen("import")}
+              onStudyImport={() => setScreen("import-study")}
               onEdit={(id) => {
                 setEditingDocumentId(id);
                 setScreen("edit");
@@ -208,6 +210,7 @@ export function App() {
             />
           )}
           {screen === "import" && <ImportSpreadsheet onCancel={() => setScreen("library")} onImported={() => { invalidate(); setScreen("library"); }} />}
+          {screen === "import-study" && <ImportStudy onCancel={() => setScreen("library")} onImported={(ids) => { invalidate(); if (ids[0]) openReader(ids[0]); else setScreen("library"); }} />}
           {screen === "add" && (
             <AddReading
               onAdded={(id) => {

@@ -146,8 +146,15 @@ export function FlashcardsView({
           <span>{card.expression}</span>
         ) : (
           <div className="flashcard-answer">
+            {card.reading && <p lang="ja">{card.reading}</p>}
             {card.romaji && <p>{card.romaji}</p>}
             <strong>{card.dictionaryMeanings?.join("; ") || card.selectedMeaning || "No definition saved yet."}</strong>
+            {(card.sourceSentence || card.studyNote) && <div className="flashcard-context">
+              {card.sourceSentence && <p lang="ja">{card.sourceSentence}</p>}
+              {card.sourceSentenceRomaji && <p>{card.sourceSentenceRomaji}</p>}
+              {card.sourceSentenceTranslation && <p>{card.sourceSentenceTranslation}</p>}
+              {card.studyNote && <p>{card.studyNote}</p>}
+            </div>}
           </div>
         )}
       </button>
