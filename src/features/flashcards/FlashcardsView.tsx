@@ -1,6 +1,6 @@
 import { BookOpen, ChevronLeft, ChevronRight, ListPlus, MoreVertical, Trash2 } from "lucide-react";
 import { motion, useAnimationControls, useReducedMotion } from "framer-motion";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ContextJump } from "../../app/App";
 import { db, uid } from "../../db/database";
 import { useAsyncValue } from "../../hooks/useLiveQuery";
@@ -41,6 +41,11 @@ export function FlashcardsView({
   const reduceMotion = useReducedMotion();
   const cardIndex = Math.min(index, Math.max(vocabulary.length - 1, 0));
   const card = vocabulary[cardIndex];
+  const hasCard = Boolean(card);
+
+  useLayoutEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  }, [documentId, hasCard]);
 
   useEffect(() => {
     const dismiss = (event: PointerEvent) => {

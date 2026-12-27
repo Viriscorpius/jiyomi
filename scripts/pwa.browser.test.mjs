@@ -919,7 +919,14 @@ test(`${device}: study file imports complete texts and vocabulary plus phrase ca
       assert.equal(source.text.slice(card.characterStart, card.characterEnd), card.expression);
       assert.equal(card.deckId, `deck-${document.id}`);
     }
-    await navigate(page, 'Flashcards');
+    await page.locator('.reader-article').evaluate((element) => { element.style.minHeight = '2400px'; });
+    await page.evaluate(() => window.scrollTo(0, 500));
+    assert.ok(await page.evaluate(() => window.scrollY > 100), 'enter flashcards from a scrolled reading');
+    await page.locator('.nav-link[aria-label="Flashcards"]').evaluate((button) => button.click());
+    await expect(page.locator('.flashcard-header')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+    const header = await page.locator('.flashcard-header').boundingBox();
+    assert.ok(header.y >= 0 && header.y + header.height <= 900, 'flashcard heading and options open inside the viewport');
     if (touch) {
       const flashcard = page.locator('.flashcard');
       const swipe = async (dx, dy = 0, cancel = false) => {
