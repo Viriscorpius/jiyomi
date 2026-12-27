@@ -940,6 +940,7 @@ test(`${device}: study file imports complete texts and vocabulary plus phrase ca
           await flashcard.dispatchEvent('pointerup', { pointerId: 1, pointerType: 'touch', isPrimary: true, clientX: start.x + dx, clientY: start.y + dy });
           await flashcard.dispatchEvent('click', { detail: 1 });
         }
+        await expect(flashcard).not.toHaveAttribute('data-sliding', 'true');
       };
       await flashcard.tap();
       await expect(page.locator('.flashcard-answer')).toBeVisible();
@@ -959,6 +960,22 @@ test(`${device}: study file imports complete texts and vocabulary plus phrase ca
       await expect(page.locator('.flashcard-count')).toHaveText('1 / 4');
       await expect(page.locator('.flashcard > span')).toBeVisible();
     }
+    await page.getByRole('button', { name: 'Next card', exact: true }).evaluate((button) => {
+      button.click();
+      button.click();
+    });
+    await expect(page.locator('.flashcard-count')).toHaveText('2 / 4');
+    await expect(page.locator('.flashcard')).not.toHaveAttribute('data-sliding', 'true');
+    await page.getByRole('button', { name: 'Previous card', exact: true }).click();
+    await expect(page.locator('.flashcard-count')).toHaveText('1 / 4');
+    await expect(page.locator('.flashcard')).not.toHaveAttribute('data-sliding', 'true');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.getByRole('button', { name: 'Next card', exact: true }).click();
+    await expect(page.locator('.flashcard-count')).toHaveText('2 / 4');
+    await expect(page.locator('.flashcard')).not.toHaveAttribute('data-sliding', 'true');
+    await page.getByRole('button', { name: 'Previous card', exact: true }).click();
+    await expect(page.locator('.flashcard-count')).toHaveText('1 / 4');
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
     const expressions = new Set();
     for (let i = 0; i < 4; i++) {
       const expression = await page.locator('.flashcard > span').textContent();
@@ -972,6 +989,7 @@ test(`${device}: study file imports complete texts and vocabulary plus phrase ca
       if (input.note) await expect(page.locator('.flashcard-answer')).toContainText(input.note);
       await noOverflow(page, `${device} imported flashcard`);
       await page.getByRole('button', { name: 'Next card', exact: true }).click();
+      await expect(page.locator('.flashcard')).not.toHaveAttribute('data-sliding', 'true');
     }
     assert.equal(expressions.size, 4);
     const expression = await page.locator('.flashcard > span').textContent();

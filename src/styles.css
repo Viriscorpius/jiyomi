@@ -1241,6 +1241,10 @@ textarea {
   padding: 0 clamp(22px, 5vw, 70px) 70px;
 }
 
+.flashcard-stage {
+  overflow: hidden;
+}
+
 .flashcard {
   touch-action: pan-y pinch-zoom;
   width: min(640px, 100%);

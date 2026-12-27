@@ -1,4 +1,5 @@
 import { BookOpen, ChevronLeft, ChevronRight, ListPlus, MoreVertical, Trash2 } from "lucide-react";
+import { motion, useAnimationControls, useReducedMotion } from "framer-motion";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ContextJump } from "../../app/App";
 import { db, uid } from "../../db/database";
@@ -33,6 +34,10 @@ export function FlashcardsView({
   const actionsRef = useRef<HTMLDetailsElement>(null);
   const swipeRef = useRef<{ pointerId: number; x: number; y: number; vertical: boolean } | null>(null);
   const suppressFlipRef = useRef(false);
+  const slidingRef = useRef(false);
+  const [sliding, setSliding] = useState(false);
+  const slideControls = useAnimationControls();
+  const reduceMotion = useReducedMotion();
   const cardIndex = Math.min(index, Math.max(vocabulary.length - 1, 0));
   const card = vocabulary[cardIndex];
 
@@ -110,10 +115,21 @@ export function FlashcardsView({
     onChange();
   };
 
-  const move = (direction: -1 | 1) => {
-    if (!vocabulary.length) return;
+  const move = async (direction: -1 | 1) => {
+    if (!vocabulary.length || slidingRef.current) return;
+    if (vocabulary.length > 1 && !reduceMotion) {
+      slidingRef.current = true;
+      setSliding(true);
+      await slideControls.start({ x: -direction * 80, opacity: 0, transition: { duration: 0.12, ease: "easeIn" } });
+    }
     setRevealed(false);
     setIndex((value) => (value + direction + vocabulary.length) % vocabulary.length);
+    if (slidingRef.current) {
+      slideControls.set({ x: direction * 80, opacity: 0 });
+      await slideControls.start({ x: 0, opacity: 1, transition: { duration: 0.18, ease: "easeOut" } });
+      slidingRef.current = false;
+      setSliding(false);
+    }
   };
 
   const deleteCard = async () => {
@@ -186,9 +202,14 @@ export function FlashcardsView({
         </div>
       </header>
 
-      <button
+      <div className="flashcard-stage">
+      <motion.button
         className={revealed ? "flashcard revealed" : "flashcard"}
+        animate={slideControls}
+        initial={false}
+        data-sliding={sliding || undefined}
         onPointerDown={(event) => {
+          if (slidingRef.current) return;
           suppressFlipRef.current = false;
           if (!event.isPrimary) {
             swipeRef.current = null;
@@ -223,6 +244,7 @@ export function FlashcardsView({
           suppressFlipRef.current = true;
         }}
         onClick={(event) => {
+          if (slidingRef.current) return;
           if (event.detail !== 0 && suppressFlipRef.current) {
             suppressFlipRef.current = false;
             return;
@@ -245,7 +267,8 @@ export function FlashcardsView({
             </div>}
           </div>
         )}
-      </button>
+      </motion.button>
+      </div>
 
       <div className="flashcard-controls">
         <button className="flashcard-icon-button" aria-label="Previous card" title="Previous card" onClick={() => move(-1)}>
