@@ -1398,7 +1398,14 @@ textarea {
 }
 
 .flashcard-controls {
+  position: sticky;
+  bottom: env(safe-area-inset-bottom, 0px);
+  z-index: 20;
+  width: min(640px, 100%);
   margin: 0 auto;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  background: var(--shell-bg);
   display: flex;
   justify-content: center;
   gap: 12px;
@@ -1691,6 +1698,10 @@ input[type="range"] { margin: 0; }
 }
 
 @media (max-width: 820px) {
+  .flashcard-controls {
+    bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+  }
+
   .app {
     display: block;
     padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px));

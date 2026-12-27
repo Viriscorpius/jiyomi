@@ -940,6 +940,19 @@ test(`${device}: study file imports complete texts and vocabulary plus phrase ca
     await expect(page.getByRole('button', { name: 'Delete', exact: true })).toBeVisible();
     assert.ok(await page.evaluate(() => window.scrollY > 100), 'using pinned options does not scroll the card back to the top');
     await page.keyboard.press('Escape');
+    const pinnedControls = await page.locator('.flashcard-controls').boundingBox();
+    const shellNavigation = await page.getByRole('navigation').boundingBox();
+    const availableBottom = width <= 820 ? shellNavigation.y : 900;
+    assert.ok(pinnedControls.y > 0 && pinnedControls.y + pinnedControls.height <= availableBottom,
+      'card arrows and counter remain in view above the bottom navigation');
+    await expect(page.locator('.flashcard-count')).toHaveText('1 / 4');
+    await page.getByRole('button', { name: 'Next card', exact: true }).click();
+    await expect(page.locator('.flashcard-count')).toHaveText('2 / 4');
+    await expect(page.locator('.flashcard')).not.toHaveAttribute('data-sliding', 'true');
+    assert.ok(await page.evaluate(() => window.scrollY > 100), 'pinned next arrow keeps the current scroll position');
+    await page.getByRole('button', { name: 'Previous card', exact: true }).click();
+    await expect(page.locator('.flashcard-count')).toHaveText('1 / 4');
+    await expect(page.locator('.flashcard')).not.toHaveAttribute('data-sliding', 'true');
     await page.locator('.flashcard').evaluate((element) => element.style.removeProperty('min-height'));
     await page.evaluate(() => window.scrollTo(0, 0));
     if (touch) {
