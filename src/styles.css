@@ -1258,7 +1258,7 @@ textarea {
   background: var(--paper-strong);
   border: 1px solid var(--line);
   border-radius: 8px;
-  box-shadow: 0 24px 70px rgba(42, 32, 22, 0.14);
+  box-shadow: 0 0 12px rgba(42, 32, 22, 0.08);
 }
 
 .flashcard-header-actions {
