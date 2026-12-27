@@ -1242,6 +1242,7 @@ textarea {
 }
 
 .flashcard {
+  touch-action: pan-y pinch-zoom;
   width: min(640px, 100%);
   min-height: 360px;
   margin: 24px auto;

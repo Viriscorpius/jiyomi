@@ -31,6 +31,8 @@ export function FlashcardsView({
   const [index, setIndex] = useState(0);
   const [revealed, setRevealed] = useState(false);
   const actionsRef = useRef<HTMLDetailsElement>(null);
+  const swipeRef = useRef<{ pointerId: number; x: number; y: number; vertical: boolean } | null>(null);
+  const suppressFlipRef = useRef(false);
   const cardIndex = Math.min(index, Math.max(vocabulary.length - 1, 0));
   const card = vocabulary[cardIndex];
 
@@ -184,7 +186,50 @@ export function FlashcardsView({
         </div>
       </header>
 
-      <button className={revealed ? "flashcard revealed" : "flashcard"} onClick={() => setRevealed((value) => !value)}>
+      <button
+        className={revealed ? "flashcard revealed" : "flashcard"}
+        onPointerDown={(event) => {
+          suppressFlipRef.current = false;
+          if (!event.isPrimary) {
+            swipeRef.current = null;
+            suppressFlipRef.current = true;
+            return;
+          }
+          if (event.pointerType === "mouse") return;
+          swipeRef.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, vertical: false };
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }}
+        onPointerMove={(event) => {
+          const swipe = swipeRef.current;
+          if (!swipe || swipe.pointerId !== event.pointerId) return;
+          const dx = Math.abs(event.clientX - swipe.x);
+          const dy = Math.abs(event.clientY - swipe.y);
+          if (Math.max(dx, dy) > 10) suppressFlipRef.current = true;
+          if (dy > 10 && dy > dx) swipe.vertical = true;
+        }}
+        onPointerUp={(event) => {
+          const swipe = swipeRef.current;
+          if (!swipe || swipe.pointerId !== event.pointerId) return;
+          swipeRef.current = null;
+          const dx = event.clientX - swipe.x;
+          const dy = event.clientY - swipe.y;
+          if (Math.max(Math.abs(dx), Math.abs(dy)) > 10) suppressFlipRef.current = true;
+          if (!swipe.vertical && Math.abs(dx) >= 45 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+            move(dx < 0 ? 1 : -1);
+          }
+        }}
+        onPointerCancel={() => {
+          swipeRef.current = null;
+          suppressFlipRef.current = true;
+        }}
+        onClick={(event) => {
+          if (event.detail !== 0 && suppressFlipRef.current) {
+            suppressFlipRef.current = false;
+            return;
+          }
+          setRevealed((value) => !value);
+        }}
+      >
         {!revealed ? (
           <span>{card.expression}</span>
         ) : (
