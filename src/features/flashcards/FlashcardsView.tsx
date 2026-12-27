@@ -34,6 +34,7 @@ export function FlashcardsView({
   const actionsRef = useRef<HTMLDetailsElement>(null);
   const swipeRef = useRef<{ pointerId: number; x: number; y: number; vertical: boolean } | null>(null);
   const suppressFlipRef = useRef(false);
+  const dragOffsetRef = useRef(0);
   const slidingRef = useRef(false);
   const [sliding, setSliding] = useState(false);
   const slideControls = useAnimationControls();
@@ -115,20 +116,41 @@ export function FlashcardsView({
     onChange();
   };
 
-  const move = async (direction: -1 | 1) => {
+  const resetDrag = async () => {
+    if (!dragOffsetRef.current || slidingRef.current) return;
+    dragOffsetRef.current = 0;
+    if (reduceMotion) {
+      slideControls.set({ x: 0, opacity: 1 });
+      return;
+    }
+    slidingRef.current = true;
+    setSliding(true);
+    await slideControls.start({ x: 0, opacity: 1, transition: { type: "spring", stiffness: 420, damping: 36 } });
+    slidingRef.current = false;
+    setSliding(false);
+  };
+
+  const move = async (direction: -1 | 1, distance = 80) => {
     if (!vocabulary.length || slidingRef.current) return;
+    if (vocabulary.length === 1 && dragOffsetRef.current) {
+      await resetDrag();
+      return;
+    }
     if (vocabulary.length > 1 && !reduceMotion) {
       slidingRef.current = true;
       setSliding(true);
-      await slideControls.start({ x: -direction * 80, opacity: 0, transition: { duration: 0.12, ease: "easeIn" } });
+      await slideControls.start({ x: -direction * distance, opacity: 0, transition: { duration: 0.14, ease: "easeIn" } });
     }
+    dragOffsetRef.current = 0;
     setRevealed(false);
     setIndex((value) => (value + direction + vocabulary.length) % vocabulary.length);
     if (slidingRef.current) {
-      slideControls.set({ x: direction * 80, opacity: 0 });
-      await slideControls.start({ x: 0, opacity: 1, transition: { duration: 0.18, ease: "easeOut" } });
+      slideControls.set({ x: direction * distance, opacity: 0 });
+      await slideControls.start({ x: 0, opacity: 1, transition: { duration: 0.22, ease: "easeOut" } });
       slidingRef.current = false;
       setSliding(false);
+    } else {
+      slideControls.set({ x: 0, opacity: 1 });
     }
   };
 
@@ -214,6 +236,7 @@ export function FlashcardsView({
           if (!event.isPrimary) {
             swipeRef.current = null;
             suppressFlipRef.current = true;
+            void resetDrag();
             return;
           }
           if (event.pointerType === "mouse") return;
@@ -223,10 +246,16 @@ export function FlashcardsView({
         onPointerMove={(event) => {
           const swipe = swipeRef.current;
           if (!swipe || swipe.pointerId !== event.pointerId) return;
-          const dx = Math.abs(event.clientX - swipe.x);
+          const dx = event.clientX - swipe.x;
           const dy = Math.abs(event.clientY - swipe.y);
-          if (Math.max(dx, dy) > 10) suppressFlipRef.current = true;
-          if (dy > 10 && dy > dx) swipe.vertical = true;
+          if (Math.max(Math.abs(dx), dy) > 10) suppressFlipRef.current = true;
+          if (dy > 10 && dy > Math.abs(dx)) swipe.vertical = true;
+          if (swipe.vertical) {
+            void resetDrag();
+          } else if (Math.abs(dx) > 10 || dragOffsetRef.current) {
+            dragOffsetRef.current = dx;
+            slideControls.set({ x: dx, opacity: 1 });
+          }
         }}
         onPointerUp={(event) => {
           const swipe = swipeRef.current;
@@ -236,12 +265,21 @@ export function FlashcardsView({
           const dy = event.clientY - swipe.y;
           if (Math.max(Math.abs(dx), Math.abs(dy)) > 10) suppressFlipRef.current = true;
           if (!swipe.vertical && Math.abs(dx) >= 45 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-            move(dx < 0 ? 1 : -1);
+            void move(dx < 0 ? 1 : -1, Math.max(event.currentTarget.offsetWidth + 24, Math.abs(dx)));
+          } else {
+            void resetDrag();
           }
         }}
         onPointerCancel={() => {
           swipeRef.current = null;
           suppressFlipRef.current = true;
+          void resetDrag();
+        }}
+        onLostPointerCapture={() => {
+          if (!swipeRef.current) return;
+          swipeRef.current = null;
+          suppressFlipRef.current = true;
+          void resetDrag();
         }}
         onClick={(event) => {
           if (slidingRef.current) return;

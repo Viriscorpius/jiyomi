@@ -922,9 +922,11 @@ test(`${device}: study file imports complete texts and vocabulary plus phrase ca
     await navigate(page, 'Flashcards');
     if (touch) {
       const flashcard = page.locator('.flashcard');
-      const swipe = async (dx, dy = 0) => {
+      const swipe = async (dx, dy = 0, cancel = false) => {
         await flashcard.scrollIntoViewIfNeeded();
         const box = await flashcard.boundingBox();
+        const countBefore = await page.locator('.flashcard-count').textContent();
+        const offset = () => flashcard.evaluate((element) => new DOMMatrixReadOnly(getComputedStyle(element).transform).m41);
         const start = { x: box.x + box.width / 2, y: box.y + Math.min(box.height / 2, 160) };
         if (engineName === 'chromium') {
           const cdp = await context.newCDPSession(page);
@@ -932,15 +934,24 @@ test(`${device}: study file imports complete texts and vocabulary plus phrase ca
           for (let step = 1; step <= 5; step++) {
             await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: start.x + dx * step / 5, y: start.y + dy * step / 5 }] });
           }
-          await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+          if (Math.abs(dx) > 10 && dy === 0) {
+            await expect.poll(async () => Math.abs(await offset() - dx) < 3).toBe(true);
+            await expect(page.locator('.flashcard-count')).toHaveText(countBefore);
+          }
+          await cdp.send('Input.dispatchTouchEvent', { type: cancel ? 'touchCancel' : 'touchEnd', touchPoints: [] });
           await cdp.detach();
         } else {
           await flashcard.dispatchEvent('pointerdown', { pointerId: 1, pointerType: 'touch', isPrimary: true, clientX: start.x, clientY: start.y });
           await flashcard.dispatchEvent('pointermove', { pointerId: 1, pointerType: 'touch', isPrimary: true, clientX: start.x + dx, clientY: start.y + dy });
-          await flashcard.dispatchEvent('pointerup', { pointerId: 1, pointerType: 'touch', isPrimary: true, clientX: start.x + dx, clientY: start.y + dy });
+          if (Math.abs(dx) > 10 && dy === 0) {
+            await expect.poll(async () => Math.abs(await offset() - dx) < 3).toBe(true);
+            await expect(page.locator('.flashcard-count')).toHaveText(countBefore);
+          }
+          await flashcard.dispatchEvent(cancel ? 'pointercancel' : 'pointerup', { pointerId: 1, pointerType: 'touch', isPrimary: true, clientX: start.x + dx, clientY: start.y + dy });
           await flashcard.dispatchEvent('click', { detail: 1 });
         }
         await expect(flashcard).not.toHaveAttribute('data-sliding', 'true');
+        await expect.poll(async () => Math.abs(await offset()) < 1).toBe(true);
       };
       await flashcard.tap();
       await expect(page.locator('.flashcard-answer')).toBeVisible();
@@ -954,6 +965,9 @@ test(`${device}: study file imports complete texts and vocabulary plus phrase ca
       await swipe(-100);
       await expect(page.locator('.flashcard-count')).toHaveText('1 / 4');
       await swipe(-20);
+      await expect(page.locator('.flashcard-count')).toHaveText('1 / 4');
+      await expect(page.locator('.flashcard > span')).toBeVisible();
+      await swipe(-100, 0, true);
       await expect(page.locator('.flashcard-count')).toHaveText('1 / 4');
       await expect(page.locator('.flashcard > span')).toBeVisible();
       await swipe(15, -100);
