@@ -932,11 +932,17 @@ test(`${device}: study file imports complete texts and vocabulary plus phrase ca
       await expect(page.locator('.flashcard-answer')).toContainText(input.sentenceEnglish);
       if (input.note) await expect(page.locator('.flashcard-answer')).toContainText(input.note);
       await noOverflow(page, `${device} imported flashcard`);
-      await page.getByRole('button', { name: 'Next', exact: true }).click();
+      await page.getByRole('button', { name: 'Next card', exact: true }).click();
     }
     assert.equal(expressions.size, 4);
     const expression = await page.locator('.flashcard > span').textContent();
-    await page.getByRole('button', { name: 'View in Context', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Delete', exact: true })).toBeHidden();
+    await page.getByLabel('Flashcard options', { exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Delete', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'Delete', exact: true })).toBeHidden();
+    await page.getByLabel('Flashcard options', { exact: true }).click();
+    await page.getByRole('button', { name: 'View in context', exact: true }).click();
     await expect(page.locator('.context-target').first()).toBeVisible();
     await expect(page.locator('.reader-title')).toHaveText(article.title);
     const card = cards.find((card) => card.expression === expression);

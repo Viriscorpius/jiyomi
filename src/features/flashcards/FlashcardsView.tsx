@@ -1,5 +1,5 @@
-import { BookOpen, ChevronLeft, ChevronRight, ListPlus, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { BookOpen, ChevronLeft, ChevronRight, ListPlus, MoreVertical, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ContextJump } from "../../app/App";
 import { db, uid } from "../../db/database";
 import { useAsyncValue } from "../../hooks/useLiveQuery";
@@ -30,8 +30,33 @@ export function FlashcardsView({
   const document = useAsyncValue<ReadingDocument | undefined>(() => db.documents.get(documentId), undefined, [documentId, refreshKey]);
   const [index, setIndex] = useState(0);
   const [revealed, setRevealed] = useState(false);
+  const actionsRef = useRef<HTMLDetailsElement>(null);
   const cardIndex = Math.min(index, Math.max(vocabulary.length - 1, 0));
   const card = vocabulary[cardIndex];
+
+  useEffect(() => {
+    const dismiss = (event: PointerEvent) => {
+      if (event.target instanceof Node && !actionsRef.current?.contains(event.target) && actionsRef.current) {
+        actionsRef.current.open = false;
+      }
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && actionsRef.current?.open) {
+        actionsRef.current.open = false;
+        actionsRef.current.querySelector("summary")?.focus();
+      }
+    };
+    window.addEventListener("pointerdown", dismiss);
+    window.addEventListener("keydown", escape);
+    return () => {
+      window.removeEventListener("pointerdown", dismiss);
+      window.removeEventListener("keydown", escape);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (actionsRef.current) actionsRef.current.open = false;
+  }, [card?.id]);
 
   useEffect(() => {
     setIndex(0);
@@ -42,7 +67,6 @@ export function FlashcardsView({
     if (index >= vocabulary.length) setIndex(Math.max(vocabulary.length - 1, 0));
   }, [index, vocabulary.length]);
 
-  const dueText = useMemo(() => (vocabulary.length ? `${cardIndex + 1} of ${vocabulary.length}` : "No cards yet"), [cardIndex, vocabulary.length]);
   const missingDefinitions = useMemo(
     () => definitions.filter((entry) => !vocabulary.some((item) => item.expression === entry.expression)),
     [definitions, vocabulary],
@@ -92,6 +116,7 @@ export function FlashcardsView({
 
   const deleteCard = async () => {
     if (!card) return;
+    if (actionsRef.current) actionsRef.current.open = false;
     const confirmed = window.confirm(`Delete the flashcard for "${card.expression}"?`);
     if (!confirmed) return;
     await db.vocabulary.delete(card.id);
@@ -122,11 +147,8 @@ export function FlashcardsView({
 
   return (
     <section className="review-page">
-      <header className="page-header compact">
-        <div>
-          <p className="eyebrow">Flashcards</p>
-          <h1>{dueText}</h1>
-        </div>
+      <header className="page-header compact flashcard-header">
+        <h1 className="flashcard-title">Flashcards</h1>
         <div className="flashcard-header-actions">
           {missingDefinitions.length > 0 && (
             <button className="ghost-button" onClick={addCardsFromDefinitions}>
@@ -134,10 +156,31 @@ export function FlashcardsView({
               Add {missingDefinitions.length}
             </button>
           )}
-          <button className="danger-button" onClick={deleteCard}>
-            <Trash2 size={17} />
-            Delete
-          </button>
+          <details className="flashcard-actions" ref={actionsRef}>
+            <summary className="flashcard-icon-button" aria-label="Flashcard options" title="Flashcard options">
+              <MoreVertical size={20} />
+            </summary>
+            <div className="flashcard-actions-popover">
+              {card.documentId && (
+                <button onClick={() => {
+                  if (actionsRef.current) actionsRef.current.open = false;
+                  onViewContext(card.documentId!, {
+                    documentId: card.documentId!,
+                    paragraphId: card.paragraphId,
+                    characterStart: card.characterStart,
+                    characterEnd: card.characterEnd,
+                  });
+                }}>
+                  <BookOpen size={17} />
+                  View in context
+                </button>
+              )}
+              <button className="flashcard-delete" onClick={deleteCard}>
+                <Trash2 size={17} />
+                Delete
+              </button>
+            </div>
+          </details>
         </div>
       </header>
 
@@ -160,32 +203,16 @@ export function FlashcardsView({
       </button>
 
       <div className="flashcard-controls">
-        <button className="ghost-button" onClick={() => move(-1)}>
-          <ChevronLeft size={17} />
-          Previous
+        <button className="flashcard-icon-button" aria-label="Previous card" title="Previous card" onClick={() => move(-1)}>
+          <ChevronLeft size={22} />
         </button>
-        <button className="ghost-button" onClick={() => move(1)}>
-          Next
-          <ChevronRight size={17} />
+        <span className="flashcard-count" aria-live="polite" aria-atomic="true" aria-label={`Card ${cardIndex + 1} of ${vocabulary.length}`}>
+          {cardIndex + 1} / {vocabulary.length}
+        </span>
+        <button className="flashcard-icon-button" aria-label="Next card" title="Next card" onClick={() => move(1)}>
+          <ChevronRight size={22} />
         </button>
       </div>
-
-      {card.documentId && (
-        <button
-          className="context-button"
-          onClick={() =>
-            onViewContext(card.documentId!, {
-              documentId: card.documentId!,
-              paragraphId: card.paragraphId,
-              characterStart: card.characterStart,
-              characterEnd: card.characterEnd,
-            })
-          }
-        >
-          <BookOpen size={17} />
-          View in Context
-        </button>
-      )}
     </section>
   );
 }
