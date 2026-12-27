@@ -1269,8 +1269,13 @@ textarea {
 }
 
 .review-page .flashcard-header {
+  position: sticky;
+  top: env(safe-area-inset-top, 0px);
+  z-index: 20;
   max-width: 640px;
-  padding: 32px 0 0;
+  padding: 12px 0;
+  background: var(--shell-bg);
+  border-bottom: 1px solid var(--line);
   flex-direction: row;
   align-items: center;
 }

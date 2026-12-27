@@ -927,6 +927,21 @@ test(`${device}: study file imports complete texts and vocabulary plus phrase ca
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
     const header = await page.locator('.flashcard-header').boundingBox();
     assert.ok(header.y >= 0 && header.y + header.height <= 900, 'flashcard heading and options open inside the viewport');
+    await expect.poll(() => page.locator('.screen').evaluate((element) => getComputedStyle(element).transform)).toBe('none');
+    await page.locator('.flashcard').evaluate((element) => { element.style.minHeight = '1600px'; });
+    await page.evaluate(() => window.scrollTo(0, 500));
+    assert.ok(await page.evaluate(() => window.scrollY > 100), 'scroll through a tall flashcard');
+    await expect.poll(async () => {
+      const pinnedHeader = await page.locator('.flashcard-header').boundingBox();
+      return pinnedHeader.y >= 0 && pinnedHeader.y <= 1;
+    }, { message: 'flashcard header stays pinned after the screen entrance animation' }).toBe(true);
+    await page.getByLabel('Flashcard options', { exact: true }).click();
+    await expect(page.getByRole('button', { name: 'View in context', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Delete', exact: true })).toBeVisible();
+    assert.ok(await page.evaluate(() => window.scrollY > 100), 'using pinned options does not scroll the card back to the top');
+    await page.keyboard.press('Escape');
+    await page.locator('.flashcard').evaluate((element) => element.style.removeProperty('min-height'));
+    await page.evaluate(() => window.scrollTo(0, 0));
     if (touch) {
       const flashcard = page.locator('.flashcard');
       const swipe = async (dx, dy = 0, cancel = false) => {
